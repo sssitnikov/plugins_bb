@@ -222,9 +222,9 @@ export function Sidebar({
   }
   function draggable(kind: "thread" | "folder", id: string) {
     return {
-      draggable: view !== "recent" && !busy,
+      draggable: !busy,
       onDragStart: (e: DragEvent) => {
-        if (view === "recent" || busy) {
+        if (busy) {
           e.preventDefault();
           return;
         }
@@ -234,14 +234,6 @@ export function Sidebar({
       },
       onDragEnd: clearDrag,
     };
-  }
-  function sameList(a: Thread, b: Thread) {
-    if (a.parentThreadId !== b.parentThreadId) return false;
-    if (a.parentThreadId) return true;
-    return (
-      (paths.get(a.sectionId || "")?.id ?? "") ===
-      (paths.get(b.sectionId || "")?.id ?? "")
-    );
   }
   function reorder(sourceId: string, targetId: string, before: boolean) {
     const source = byId.get(sourceId),
@@ -267,16 +259,43 @@ export function Sidebar({
       });
     }
     const list = (
-      source.parentThreadId
-        ? source.parentThreadId === target.parentThreadId
-          ? (children.get(source.parentThreadId) ?? [])
-          : []
-        : (folderRows.get(paths.get(target.sectionId || "")?.id || "") ?? [])
+      view === "recent"
+        ? visible
+        : source.parentThreadId
+          ? source.parentThreadId === target.parentThreadId
+            ? (children.get(source.parentThreadId) ?? [])
+            : []
+          : (folderRows.get(paths.get(target.sectionId || "")?.id || "") ?? [])
     ).map((t) => t.id);
     if (!list.includes(targetId)) return;
     const ids = list.filter((x) => x !== sourceId);
     ids.splice(ids.indexOf(targetId) + (before ? 0 : 1), 0, sourceId);
     ids.forEach((id, i) => save("order:" + id, String((i + 1) * 10)));
+  }
+  function sameList(a: Thread, b: Thread) {
+    if (view === "recent") return true;
+    if (a.parentThreadId !== b.parentThreadId) return false;
+    if (a.parentThreadId) return true;
+    return (
+      (paths.get(a.sectionId || "")?.id ?? "") ===
+      (paths.get(b.sectionId || "")?.id ?? "")
+    );
+  }
+  // null → drop makes a subthread; true/false → insert above/below.
+  function dropMode(
+    e: DragEvent,
+    target: Thread,
+    reorderable: boolean,
+  ): boolean | null {
+    if (!reorderable) return null;
+    const rect = e.currentTarget?.getBoundingClientRect?.();
+    if (e.altKey)
+      return rect ? e.clientY - rect.top < rect.height / 2 : false;
+    if (!rect) return null;
+    const rel = (e.clientY - rect.top) / rect.height;
+    if (rel < 0.3) return true;
+    if (rel > 0.7) return false;
+    return null;
   }
   function destination(id: string, target?: Thread, top = false) {
     const zone = target ? "thread:" + target.id : id;
@@ -297,11 +316,8 @@ export function Sidebar({
       onDragOver: (e: DragEvent) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = "move";
-        if (target && reorderable && e.altKey) {
-          const rect = e.currentTarget?.getBoundingClientRect?.();
-          const before = rect
-            ? e.clientY - rect.top < rect.height / 2
-            : false;
+        const before = target && reorderable ? dropMode(e, target, true) : null;
+        if (before !== null) {
           setPos(zone + ":" + (before ? "before" : "after"));
           highlight(null);
         } else {
@@ -315,24 +331,16 @@ export function Sidebar({
       },
       onDrop: (e: DragEvent) => {
         e.preventDefault();
-        const alt =
-          !!target && reorderable && e.altKey
-            ? (() => {
-                const el = e.currentTarget,
-                  rect = el?.getBoundingClientRect?.();
-                return rect
-                  ? e.clientY - rect.top < rect.height / 2
-                  : false;
-              })()
-            : null;
+        const before =
+          target && reorderable ? dropMode(e, target, true) : null;
         clearDrag();
         if (
           e.dataTransfer.getData("application/x-bb-task-deck") !==
           drag.kind + ":" + drag.id
         )
           return;
-        if (alt !== null) {
-          reorder(drag.id, (target as Thread).id, alt);
+        if (before !== null) {
+          reorder(drag.id, (target as Thread).id, before);
           return;
         }
         run(async () => {
