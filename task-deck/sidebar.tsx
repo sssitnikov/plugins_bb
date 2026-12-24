@@ -16,7 +16,6 @@ import {
   experimental_ThreadActionsContextMenu as Context,
   experimental_ThreadStatusGlyph as Glyph,
   experimental_ProviderIcon as ProviderIcon,
-  experimental_ThreadRowMetadata as RowMetadata,
   experimental_useProviders as useProviders,
   useSdk,
   UrlLink,
@@ -589,6 +588,11 @@ export function Sidebar({
               ...dropStyle,
             }}
           >
+            <AgentMark
+              providers={providers}
+              providerId={t.providerId}
+              className="size-3.5 shrink-0"
+            />
             {nest.length ? (
               <button
                 className={small}
@@ -653,7 +657,6 @@ export function Sidebar({
                 </div>
               )}
             </a>
-            <RowMetadata thread={t} />
             {dropStyle && (
               <span className="shrink-0 px-1 text-[10px] font-medium">
                 ↳ Сабтред

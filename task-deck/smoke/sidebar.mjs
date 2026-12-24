@@ -141,8 +141,8 @@ assert.equal(
   "https://jira.example.org/browse/QA-42",
 );
 assert.ok(
-  root.root.findAllByType("test-row-metadata").length >= 4,
-  "row metadata line on every row",
+  root.root.findAllByType("test-agent-icon").length >= 4,
+  "agent icon on the left of every row",
 );
 assert.ok(JSON.stringify(root.toJSON()).includes("Codex"));
 await click("Действия треда");
