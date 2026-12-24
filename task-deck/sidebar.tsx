@@ -978,19 +978,33 @@ export function Sidebar({
                           />
                           <Icon
                             name={
-                              folder && prefs["icon:" + g.id]
-                                ? prefs["icon:" + g.id]
+                              folder && prefs["icon:" + g.id]?.startsWith("emoji:")
+                                ? "Folder"
                                 : folder
-                                  ? closed
-                                    ? "Folder"
-                                    : "FolderOpen"
+                                  ? prefs["icon:" + g.id]
+                                    ? prefs["icon:" + g.id]
+                                    : closed
+                                      ? "Folder"
+                                      : "FolderOpen"
                                   : view === "projects"
                                     ? "Layers"
                                     : "Inbox"
                             }
                             style={{ color: c }}
-                            className="size-4 shrink-0"
+                            className={
+                              prefs["icon:" + g.id]?.startsWith("emoji:")
+                                ? "hidden"
+                                : "size-4 shrink-0"
+                            }
                           />
+                          {prefs["icon:" + g.id]?.startsWith("emoji:") && (
+                            <span
+                              className="text-base leading-none"
+                              style={{ color: c }}
+                            >
+                              {prefs["icon:" + g.id].slice(6)}
+                            </span>
+                          )}
                           <span className="truncate">{g.name}</span>
                           {view === "projects" && (
                             <span className="text-muted-foreground">
@@ -1137,6 +1151,25 @@ export function Sidebar({
                               <Icon name="RotateCcw" className="size-3" />
                             </button>
                           </div>
+                          <input
+                            className={field + " mt-1"}
+                            aria-label="Свой значок эмодзи"
+                            placeholder="Или свой эмодзи, например 🚀"
+                            maxLength={8}
+                            value={(prefs["icon:" + g.id] || "").startsWith(
+                              "emoji:",
+                            )
+                              ? prefs["icon:" + g.id].slice(6)
+                              : ""}
+                            onChange={(e) =>
+                              save(
+                                "icon:" + g.id,
+                                e.target.value.trim()
+                                  ? "emoji:" + e.target.value.trim()
+                                  : "",
+                              )
+                            }
+                          />
                         </div>
                       )}
                       {!closed &&

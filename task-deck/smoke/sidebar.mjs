@@ -201,6 +201,16 @@ await act(async () =>
     .props.onClick(),
 );
 assert.ok(iconNames.includes("Rocket"), "folder header draws the chosen icon");
+await change(
+  { "aria-label": "Свой значок эмодзи" },
+  "🤖",
+);
+assert.equal(
+  JSON.parse(stored)["icon:folder"],
+  "emoji:🤖",
+  "custom emoji icon saved",
+);
+await change({ "aria-label": "Свой значок эмодзи" }, "");
 await click("Organize ⌄");
 await change({ "aria-label": "Базовый адрес Jira" }, "https://jira.example.org/");
 assert.equal(JSON.parse(stored)["jira"], "https://jira.example.org/");
