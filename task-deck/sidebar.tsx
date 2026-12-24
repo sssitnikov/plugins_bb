@@ -612,11 +612,6 @@ export function Sidebar({
               ...dropStyle,
             }}
           >
-            <AgentMark
-              providers={providers}
-              providerId={t.providerId}
-              className="size-3.5 shrink-0"
-            />
             {nest.length ? (
               <button
                 className={small}
@@ -662,16 +657,23 @@ export function Sidebar({
                 onNavigate();
               }}
             >
-              <div
-                className={
-                  "truncate " + (t.isUnread || selected ? "font-semibold" : "")
-                }
-              >
-                {ticket.href &&
-                t.displayTitle.toUpperCase().startsWith(ticket.key + " ")
-                  ? t.displayTitle.slice(ticket.key.length).trim() ||
-                    t.displayTitle
-                  : t.displayTitle}
+              <div className="flex min-w-0 items-center gap-1.5">
+                <AgentMark
+                  providers={providers}
+                  providerId={t.providerId}
+                  className="size-3.5 shrink-0"
+                />
+                <div
+                  className={
+                    "truncate " + (t.isUnread || selected ? "font-semibold" : "")
+                  }
+                >
+                  {ticket.href &&
+                  t.displayTitle.toUpperCase().startsWith(ticket.key + " ")
+                    ? t.displayTitle.slice(ticket.key.length).trim() ||
+                      t.displayTitle
+                    : t.displayTitle}
+                </div>
               </div>
               {prefs.compact !== "1" && (
                 <div className="truncate text-[10px] text-muted-foreground">
