@@ -238,6 +238,7 @@ function Bar({ threadId, projectId, environment }: Props) {
   function open(m: Mode | null) {
     setMode(m);
     setEdit(label);
+    if (m === "Сабтред") setTitle(here?.displayTitle || "");
     setErr("");
     setQuery("");
     setTarget("");
