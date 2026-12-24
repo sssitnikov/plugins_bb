@@ -289,7 +289,7 @@ export function Sidebar({
     );
   const roots = visible.filter((t) => !byId.has(t.parentThreadId || ""));
   const folderRows = new Map<string, Thread[]>();
-  const counts = new Map<string, number>();
+  const matchingFolders = new Set<string>();
   for (const t of roots) {
     const f = paths.get(t.sectionId || "");
     const id = f?.id || "";
@@ -297,7 +297,7 @@ export function Sidebar({
     rows.push(t);
     folderRows.set(id, rows);
     for (const key of [...(f?.ancestors ?? []), id])
-      counts.set(key, (counts.get(key) || 0) + 1);
+      matchingFolders.add(key);
   }
   const parents = new Set(folders.map((f) => f.parent));
   const hits = new Set<string>();
@@ -318,7 +318,7 @@ export function Sidebar({
       : [...folders, { id: "", name: "Без папки", ancestors: [] as string[] }]
           .filter((f) =>
             q
-              ? counts.has(f.id) || hits.has(f.id)
+              ? matchingFolders.has(f.id) || hits.has(f.id)
               : !f.ancestors.some(
                   (id) => prefs["closed:folders:" + id] === "1",
                 ),
@@ -692,9 +692,11 @@ export function Sidebar({
                             className="size-4 shrink-0"
                           />
                           <span className="truncate">{g.name}</span>
-                          <span className="text-muted-foreground">
-                            {folder ? counts.get(g.id) || 0 : g.rows.length}
-                          </span>
+                          {view === "projects" && (
+                            <span className="text-muted-foreground">
+                              {g.rows.length}
+                            </span>
+                          )}
                         </button>
                         {folder && (
                           <button

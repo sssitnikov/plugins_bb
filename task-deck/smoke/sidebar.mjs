@@ -151,6 +151,18 @@ async function drag(source, target, allowed = true) {
 }
 await sub("folder", "Android");
 await sub("folder1", "Regression");
+for (const title of [
+  "QA",
+  "QA / Android",
+  "QA / Android / Regression",
+  "Без папки",
+]) {
+  const button = root.root.findByProps({ title });
+  assert.deepEqual(
+    button.findAllByType("span").map((s) => s.children.join("")),
+    [title.split(" / ").at(-1)],
+  );
+}
 assert.equal(handle("folder2").props.title, "QA / Android / Regression");
 await drag(handle("folder"), "folder2", false);
 await drag(root.root.findByProps({ "data-sidebar-thread-id": "b" }), "folder2");
