@@ -641,6 +641,11 @@ export function Sidebar({
                 {depth ? "↳" : t.isPinned ? "◆" : "•"}
               </span>
             )}
+            <AgentMark
+              providers={providers}
+              providerId={t.providerId}
+              className="size-3.5 shrink-0"
+            />
             {ticket.href && (
               <UrlLink
                 href={ticket.href}
@@ -667,11 +672,6 @@ export function Sidebar({
               }}
             >
               <div className="flex min-w-0 items-center gap-1.5">
-                <AgentMark
-                  providers={providers}
-                  providerId={t.providerId}
-                  className="size-3.5 shrink-0"
-                />
                 <div
                   className={
                     "truncate " + (t.isUnread || selected ? "font-semibold" : "")
