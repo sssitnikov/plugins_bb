@@ -33,6 +33,30 @@ const palette = [
   "#eab308",
   "#22c55e",
 ];
+const folderIcons = [
+  "Folder",
+  "Briefcase",
+  "Rocket",
+  "Bug",
+  "Star",
+  "Heart",
+  "Flag",
+  "Target",
+  "Zap",
+  "Home",
+  "Book",
+  "Globe",
+  "Server",
+  "Database",
+  "Wrench",
+  "Package",
+  "Users",
+  "Clock",
+  "Shield",
+  "ShoppingBag",
+  "GraduationCap",
+  "Puzzle",
+];
 const preferences = new EventTarget();
 const storageKey = "task-deck:appearance:v1";
 function subscribe(cb: () => void) {
@@ -935,13 +959,15 @@ export function Sidebar({
                           />
                           <Icon
                             name={
-                              folder
-                                ? closed
-                                  ? "Folder"
-                                  : "FolderOpen"
-                                : view === "projects"
-                                  ? "Layers"
-                                  : "Inbox"
+                              folder && prefs["icon:" + g.id]
+                                ? prefs["icon:" + g.id]
+                                : folder
+                                  ? closed
+                                    ? "Folder"
+                                    : "FolderOpen"
+                                  : view === "projects"
+                                    ? "Layers"
+                                    : "Inbox"
                             }
                             style={{ color: c }}
                             className="size-4 shrink-0"
@@ -1062,6 +1088,36 @@ export function Sidebar({
                             value={c}
                             change={(v) => save("color:" + g.id, v)}
                           />
+                          <label className="block pt-1">Значок</label>
+                          <div className="flex flex-wrap items-center gap-1 py-1">
+                            {folderIcons.map((name) => (
+                              <button
+                                key={name}
+                                title={name}
+                                aria-label={"Значок " + name}
+                                aria-pressed={prefs["icon:" + g.id] === name}
+                                className="flex size-6 items-center justify-center rounded-md hover:bg-muted"
+                                style={{
+                                  color: c,
+                                  outline:
+                                    prefs["icon:" + g.id] === name
+                                      ? "1px solid currentColor"
+                                      : "",
+                                  outlineOffset: 1,
+                                }}
+                                onClick={() => save("icon:" + g.id, name)}
+                              >
+                                <Icon name={name} className="size-4" />
+                              </button>
+                            ))}
+                            <button
+                              title="Сбросить значок"
+                              className={small}
+                              onClick={() => save("icon:" + g.id, "")}
+                            >
+                              <Icon name="RotateCcw" className="size-3" />
+                            </button>
+                          </div>
                         </div>
                       )}
                       {!closed &&

@@ -33,6 +33,7 @@ threads.push({
   pinnedAt: 1,
 });
 const menus = new Map();
+const iconNames = [];
 const sdk = {
   threads: {
     experimental_listPluginMetadata: async () => ({
@@ -89,7 +90,10 @@ globalThis.__bbPluginRuntime = {
       return p.trigger({ onClick: p.inline[0].action.run });
     },
     experimental_ThreadActionsContextMenu: (p) => p.children,
-    experimental_Icon: () => null,
+    experimental_Icon: (p) => {
+      iconNames.push(p?.name);
+      return null;
+    },
     experimental_ThreadStatusGlyph: () => null,
   },
 };
@@ -170,6 +174,22 @@ assert.equal(
 await click("Название и цвет папки");
 await click("#ec4899");
 assert.equal(JSON.parse(stored)["color:folder"], "#ec4899");
+await act(async () =>
+  root.root
+    .findByProps({ "aria-label": "Значок Rocket" })
+    .props.onClick(),
+);
+assert.equal(JSON.parse(stored)["icon:folder"], "Rocket");
+await act(async () =>
+  root.root.findByProps({ title: "Сбросить значок" }).props.onClick(),
+);
+assert.equal(JSON.parse(stored)["icon:folder"], undefined);
+await act(async () =>
+  root.root
+    .findByProps({ "aria-label": "Значок Rocket" })
+    .props.onClick(),
+);
+assert.ok(iconNames.includes("Rocket"), "folder header draws the chosen icon");
 await click("Organize ⌄");
 await change({ "aria-label": "Базовый адрес Jira" }, "https://jira.example.org/");
 assert.equal(JSON.parse(stored)["jira"], "https://jira.example.org/");
