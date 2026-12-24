@@ -641,11 +641,13 @@ export function Sidebar({
                 {depth ? "↳" : t.isPinned ? "◆" : "•"}
               </span>
             )}
-            <AgentMark
-              providers={providers}
-              providerId={t.providerId}
-              className="size-3.5 shrink-0"
-            />
+            <span className="mr-1.5 flex shrink-0">
+              <AgentMark
+                providers={providers}
+                providerId={t.providerId}
+                className="size-3.5"
+              />
+            </span>
             {ticket.href && (
               <UrlLink
                 href={ticket.href}
