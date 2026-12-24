@@ -139,6 +139,8 @@ const change = (p, value) =>
 async function drag(source, target, allowed = true, extra = {}) {
   const data = new Map();
   const event = {
+    clientY: 15,
+    currentTarget: { getBoundingClientRect: () => ({ top: 0, height: 30 }) },
     ...extra,
     preventDefault() {},
     dataTransfer: {
@@ -155,6 +157,15 @@ async function drag(source, target, allowed = true, extra = {}) {
         : root.root.findByProps({ "data-drop-root": "" });
   if (allowed) {
     await act(async () => zone.props.onDragOver(event));
+    if (extra.checkLine) {
+      assert.match(zone.props.style.boxShadow, /inset/);
+      assert.equal(
+        zone
+          .findAllByType("span")
+          .some((n) => n.children.includes("↳ Сабтред")),
+        false,
+      );
+    }
     await act(async () => zone.props.onDrop(event));
     return zone;
   }
@@ -166,9 +177,9 @@ await drag(
   root.root.findByProps({ "data-sidebar-thread-id": "a" }),
   () => root.root.findByProps({ "data-sidebar-thread-id": "d" }).parent,
   true,
-  { altKey: true, clientY: 0 },
+  { altKey: true, clientY: 25 },
 );
-console.error("PINS:", JSON.stringify(pins));
+
 assert.deepEqual(
   pins.at(-1),
   { threadId: "a", previousThreadId: "d", nextThreadId: null },
@@ -225,9 +236,7 @@ assert.ok(
 await click("#ec4899");
 assert.equal(JSON.parse(stored)["color:folder"], "#ec4899");
 await act(async () =>
-  root.root
-    .findByProps({ "aria-label": "Значок Rocket" })
-    .props.onClick(),
+  root.root.findByProps({ "aria-label": "Значок Rocket" }).props.onClick(),
 );
 assert.equal(JSON.parse(stored)["icon:folder"], "Rocket");
 await act(async () =>
@@ -235,15 +244,10 @@ await act(async () =>
 );
 assert.equal(JSON.parse(stored)["icon:folder"], undefined);
 await act(async () =>
-  root.root
-    .findByProps({ "aria-label": "Значок Rocket" })
-    .props.onClick(),
+  root.root.findByProps({ "aria-label": "Значок Rocket" }).props.onClick(),
 );
 assert.ok(iconNames.includes("Rocket"), "folder header draws the chosen icon");
-await change(
-  { "aria-label": "Свой значок эмодзи" },
-  "🤖",
-);
+await change({ "aria-label": "Свой значок эмодзи" }, "🤖");
 assert.equal(
   JSON.parse(stored)["icon:folder"],
   "emoji:🤖",
@@ -251,7 +255,10 @@ assert.equal(
 );
 await change({ "aria-label": "Свой значок эмодзи" }, "");
 await click("Organize ⌄");
-await change({ "aria-label": "Базовый адрес Jira" }, "https://jira.example.org/");
+await change(
+  { "aria-label": "Базовый адрес Jira" },
+  "https://jira.example.org/",
+);
 assert.equal(JSON.parse(stored)["jira"], "https://jira.example.org/");
 await click("Organize ⌄");
 await click("Действия папки");
@@ -336,7 +343,7 @@ await drag(
   root.root.findByProps({ "data-sidebar-thread-id": "e" }),
   () => root.root.findByProps({ "data-sidebar-thread-id": "b" }).parent,
   true,
-  { altKey: true, clientY: 0 },
+  { altKey: true, clientY: 25 },
 );
 assert.equal(
   JSON.parse(stored)["order:b"],
@@ -344,6 +351,23 @@ assert.equal(
   "alt-drop stores manual order",
 );
 assert.equal(JSON.parse(stored)["order:e"], "20");
+const sibling = (id) => root.root.findByProps({ "data-sidebar-thread-id": id });
+const siblings = () =>
+  root.root
+    .findAllByType("a")
+    .map((a) => a.props["data-sidebar-thread-id"])
+    .filter((id) => id === "b" || id === "e");
+await drag(sibling("e"), () => sibling("b").parent, true, {
+  clientY: 4,
+  checkLine: true,
+});
+assert.deepEqual(siblings(), ["e", "b"]);
+await drag(sibling("e"), () => sibling("b").parent, true, {
+  clientY: 27,
+  checkLine: true,
+});
+assert.deepEqual(siblings(), ["b", "e"]);
+assert.equal(threads.at(-1).parentThreadId, "a");
 threads.pop();
 const pinMenu = (id, key) =>
   act(async () =>
@@ -429,5 +453,21 @@ assert.equal(root.root.findAllByType("a").length, 3);
 await click("Organize ⌄");
 await click("Недавние");
 assert.equal(root.root.findAllByType("a").length, 4);
+await drag(thread("c"), () => thread("b").parent, true, {
+  clientY: 2,
+  checkLine: true,
+});
+assert.equal(JSON.parse(stored)["order:recent:c"], "10");
+assert.equal(threads[1].parentThreadId, "a");
+await drag(thread("b"), "");
+assert.equal(threads[1].parentThreadId, null);
+await click("Organize ⌄");
+await click("Проекты");
+await drag(thread("c"), () => thread("b").parent, true, {
+  clientY: 26,
+  checkLine: true,
+});
+assert.equal(JSON.parse(stored)["order:projects:c"], "20");
+assert.equal(JSON.parse(stored)["order:recent:c"], "10");
 await act(async () => root.unmount());
 console.log("Sidebar OK");

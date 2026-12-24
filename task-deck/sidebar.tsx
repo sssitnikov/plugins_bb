@@ -258,43 +258,40 @@ export function Sidebar({
           });
       });
     }
-    const list = (
-      view === "recent"
-        ? visible
-        : source.parentThreadId
-          ? source.parentThreadId === target.parentThreadId
-            ? (children.get(source.parentThreadId) ?? [])
-            : []
-          : (folderRows.get(paths.get(target.sectionId || "")?.id || "") ?? [])
-    ).map((t) => t.id);
-    if (!list.includes(targetId)) return;
-    const ids = list.filter((x) => x !== sourceId);
-    ids.splice(ids.indexOf(targetId) + (before ? 0 : 1), 0, sourceId);
-    ids.forEach((id, i) => save("order:" + id, String((i + 1) * 10)));
+    const ids = all
+      .filter((t) => t.id !== sourceId && sameList(source, t))
+      .sort(byManual)
+      .map((t) => t.id);
+    const index = ids.indexOf(targetId);
+    if (index < 0) return;
+    ids.splice(index + (before ? 0 : 1), 0, sourceId);
+    const next = read(snapshot());
+    ids.forEach((id, i) => {
+      next[orderKey(id)] = String((i + 1) * 10);
+    });
+    localStorage.setItem(storageKey, JSON.stringify(next));
+    preferences.dispatchEvent(new Event("change"));
+  }
+  function orderKey(id: string) {
+    return view === "folders" ? "order:" + id : "order:" + view + ":" + id;
   }
   function sameList(a: Thread, b: Thread) {
+    if (!!a.isPinned !== !!b.isPinned) return false;
     if (view === "recent") return true;
     if (a.parentThreadId !== b.parentThreadId) return false;
     if (a.parentThreadId) return true;
+    if (view === "projects") return a.projectId === b.projectId;
     return (
       (paths.get(a.sectionId || "")?.id ?? "") ===
       (paths.get(b.sectionId || "")?.id ?? "")
     );
   }
-  // null → drop makes a subthread; true/false → insert above/below.
-  function dropMode(
-    e: DragEvent,
-    target: Thread,
-    reorderable: boolean,
-  ): boolean | null {
-    if (!reorderable) return null;
-    const rect = e.currentTarget?.getBoundingClientRect?.();
-    if (e.altKey)
-      return rect ? e.clientY - rect.top < rect.height / 2 : false;
-    if (!rect) return null;
+  function dropMode(e: DragEvent): boolean | null {
+    const rect = e.currentTarget.getBoundingClientRect();
     const rel = (e.clientY - rect.top) / rect.height;
-    if (rel < 0.3) return true;
-    if (rel > 0.7) return false;
+    if (e.altKey) return rel < 0.5;
+    if (rel < 1 / 3) return true;
+    if (rel > 2 / 3) return false;
     return null;
   }
   function destination(id: string, target?: Thread, top = false) {
@@ -302,11 +299,14 @@ export function Sidebar({
     const source = drag?.kind === "thread" ? byId.get(drag.id) : undefined;
     const nestable = !!target && !!source && canNest(source.id, target);
     const reorderable =
-      !!target && !!source && sameList(source, target) && source.id !== target.id;
+      !!target &&
+      !!source &&
+      sameList(source, target) &&
+      source.id !== target.id;
     if (target && !source) return {};
     if (target && !nestable && !reorderable) return {};
     if (
-      (!target && view === "recent") ||
+      (!target && !top && view !== "folders") ||
       !drag ||
       busy ||
       (drag.kind === "folder" && !canPlace(folders, drag.id, id))
@@ -315,8 +315,15 @@ export function Sidebar({
     return {
       onDragOver: (e: DragEvent) => {
         e.preventDefault();
+
+        const before = target ? dropMode(e) : null;
+        if (target && (before === null ? !nestable : !reorderable)) {
+          e.dataTransfer.dropEffect = "none";
+          setPos(null);
+          highlight(null);
+          return;
+        }
         e.dataTransfer.dropEffect = "move";
-        const before = target && reorderable ? dropMode(e, target, true) : null;
         if (before !== null) {
           setPos(zone + ":" + (before ? "before" : "after"));
           highlight(null);
@@ -326,21 +333,23 @@ export function Sidebar({
         }
       },
       onDragLeave: (e: DragEvent) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
-          highlight(null);
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          highlight((prev) => (prev === zone ? null : prev));
+          setPos((prev) => (prev?.startsWith(zone + ":") ? null : prev));
+        }
       },
       onDrop: (e: DragEvent) => {
         e.preventDefault();
-        const before =
-          target && reorderable ? dropMode(e, target, true) : null;
+        const before = target ? dropMode(e) : null;
         clearDrag();
         if (
           e.dataTransfer.getData("application/x-bb-task-deck") !==
           drag.kind + ":" + drag.id
         )
           return;
-        if (before !== null) {
-          reorder(drag.id, (target as Thread).id, before);
+        if (target && before === null && !nestable) return;
+        if (target && before !== null) {
+          if (reorderable) reorder(drag.id, target.id, before);
           return;
         }
         run(async () => {
@@ -349,8 +358,7 @@ export function Sidebar({
             const item = byId.get(drag.id);
             if (item) {
               if (target) await reparent(item, target);
-              else if (top && item.parentThreadId)
-                await reparent(item, null);
+              else if (top && item.parentThreadId) await reparent(item, null);
               else if (item.parentThreadId) await branch(item, id || null);
               else await move(root(item), id || null);
               search("");
@@ -414,7 +422,8 @@ export function Sidebar({
       c.push(t);
       children.set(t.parentThreadId, c);
     }
-  function root(t: Thread) {    while (t.parentThreadId && byId.has(t.parentThreadId))
+  function root(t: Thread) {
+    while (t.parentThreadId && byId.has(t.parentThreadId))
       t = byId.get(t.parentThreadId)!;
     return t;
   }
@@ -521,16 +530,18 @@ export function Sidebar({
     pinNeighbors.set(t.id, { prev: pinned[i - 1], next: pinned[i + 1] }),
   );
   const orderOf = (t: Thread) => {
-    const v = prefs["order:" + t.id];
+    const v = prefs[orderKey(t.id)];
     return v === undefined ? null : Number(v);
   };
+  const stamp = (t: Thread) =>
+    t.experimental_statusChangedAt || t.updatedAt;
   const byManual: (a: Thread, b: Thread) => number = (a, b) => {
     const oa = orderOf(a),
       ob = orderOf(b);
     if (oa !== null && ob !== null) return oa - ob;
     if (oa !== null) return -1;
     if (ob !== null) return 1;
-    return b.updatedAt - a.updatedAt;
+    return stamp(b) - stamp(a);
   };
   for (const list of children.values())
     list.sort(
@@ -778,7 +789,8 @@ export function Sidebar({
               <div className="flex min-w-0 items-center gap-1.5">
                 <div
                   className={
-                    "truncate " + (t.isUnread || selected ? "font-semibold" : "")
+                    "truncate " +
+                    (t.isUnread || selected ? "font-semibold" : "")
                   }
                 >
                   {ticket.href &&
@@ -796,7 +808,7 @@ export function Sidebar({
                 </div>
               )}
             </a>
-            {dropStyle && (
+            {over === "thread:" + t.id && (
               <span className="shrink-0 px-1 text-[10px] font-medium">
                 ↳ Сабтред
               </span>
@@ -823,7 +835,11 @@ export function Sidebar({
             <div className="mb-1 break-words text-muted-foreground">
               {branchRow
                 ? "Ветка · " + t.displayTitle + " (" + family(t).length + ")"
-                : "Всё дерево · " + main.displayTitle + " (" + family(main).length + ")"}
+                : "Всё дерево · " +
+                  main.displayTitle +
+                  " (" +
+                  family(main).length +
+                  ")"}
             </div>
             {[...folders, { id: "", path: "Без папки" }].map((s) => (
               <button
@@ -832,7 +848,9 @@ export function Sidebar({
                 className="block w-full truncate rounded px-1 py-1 text-left hover:bg-muted"
                 onClick={() =>
                   run(() =>
-                    branchRow ? branch(t, s.id || null) : move(main, s.id || null),
+                    branchRow
+                      ? branch(t, s.id || null)
+                      : move(main, s.id || null),
                   )
                 }
               >
@@ -980,19 +998,21 @@ export function Sidebar({
         value={query}
         onChange={(e) => search(e.target.value)}
       />
-      {drag && view !== "recent" && (
-        <div
-          className="sticky top-0 z-10 my-1 rounded-md border border-dashed border-border bg-background p-2 text-center"
-          {...destination("", undefined, true)}
-          data-drop-root=""
-        >
-          {drag.kind === "folder"
-            ? "На верхний уровень"
-            : byId.get(drag.id)?.parentThreadId
-              ? "Сделать самостоятельным"
-              : "Убрать дерево из папки"}
-        </div>
-      )}
+      {drag &&
+        (view === "folders" ||
+          (drag.kind === "thread" && byId.get(drag.id)?.parentThreadId)) && (
+          <div
+            className="sticky top-0 z-10 my-1 rounded-md border border-dashed border-border bg-background p-2 text-center"
+            {...destination("", undefined, true)}
+            data-drop-root=""
+          >
+            {drag.kind === "folder"
+              ? "На верхний уровень"
+              : byId.get(drag.id)?.parentThreadId
+                ? "Сделать самостоятельным"
+                : "Убрать дерево из папки"}
+          </div>
+        )}
       {status === "error"
         ? "Ошибка загрузки"
         : status === "loading"
@@ -1049,13 +1069,7 @@ export function Sidebar({
                       }}
                       key={g.id}
                       data-folder={folder ? g.id : undefined}
-                      className={
-                        gi === 0
-                          ? ""
-                          : g.depth
-                            ? "mt-[3px]"
-                            : "mt-5"
-                      }
+                      className={gi === 0 ? "" : g.depth ? "mt-[3px]" : "mt-5"}
                       style={{ marginLeft: Math.min(6, g.depth) * 10 }}
                     >
                       <div
@@ -1080,7 +1094,8 @@ export function Sidebar({
                           />
                           <Icon
                             name={
-                              folder && prefs["icon:" + g.id]?.startsWith("emoji:")
+                              folder &&
+                              prefs["icon:" + g.id]?.startsWith("emoji:")
                                 ? "Folder"
                                 : folder
                                   ? prefs["icon:" + g.id]
@@ -1258,11 +1273,11 @@ export function Sidebar({
                             aria-label="Свой значок эмодзи"
                             placeholder="Или свой эмодзи, например 🚀"
                             maxLength={8}
-                            value={(prefs["icon:" + g.id] || "").startsWith(
-                              "emoji:",
-                            )
-                              ? prefs["icon:" + g.id].slice(6)
-                              : ""}
+                            value={
+                              (prefs["icon:" + g.id] || "").startsWith("emoji:")
+                                ? prefs["icon:" + g.id].slice(6)
+                                : ""
+                            }
                             onChange={(e) =>
                               save(
                                 "icon:" + g.id,
