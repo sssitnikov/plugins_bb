@@ -1,4 +1,10 @@
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { canPlace, folderTree } from "./folders";
+import {
+  type DragEvent,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import {
   experimental_useSidebarThreads as useList,
   experimental_Icon as Icon,
@@ -127,6 +133,86 @@ export function Sidebar({
     [include, check] = useState(false);
   const view = prefs.view || "folders",
     accent = color(prefs);
+  const folders = folderTree(sections, prefs);
+  const paths = new Map(folders.map((f) => [f.id, f]));
+  const [drag, setDrag] = useState<{
+    kind: "thread" | "folder";
+    id: string;
+  } | null>(null);
+  const [over, highlight] = useState<string | null>(null);
+  function reveal(id: string) {
+    for (const key of [...(paths.get(id)?.ancestors ?? []), id])
+      save("closed:folders:" + key, "");
+  }
+  function place(source: string, target: string) {
+    if (!canPlace(folders, source, target))
+      throw Error("Нельзя переместить папку в себя или её подпапку");
+    save("parent:" + source, target);
+    reveal(target);
+    search("");
+  }
+  function clearDrag() {
+    setDrag(null);
+    highlight(null);
+  }
+  function draggable(kind: "thread" | "folder", id: string) {
+    return {
+      draggable: view === "folders" && !busy,
+      onDragStart: (e: DragEvent) => {
+        if (view !== "folders" || busy) {
+          e.preventDefault();
+          return;
+        }
+        e.dataTransfer.setData("application/x-bb-task-deck", kind + ":" + id);
+        e.dataTransfer.effectAllowed = "move";
+        setDrag({ kind, id });
+      },
+      onDragEnd: clearDrag,
+    };
+  }
+  function destination(id: string) {
+    if (
+      view !== "folders" ||
+      !drag ||
+      busy ||
+      (drag.kind === "folder" && !canPlace(folders, drag.id, id))
+    )
+      return {};
+    return {
+      onDragOver: (e: DragEvent) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        highlight(id);
+      },
+      onDragLeave: (e: DragEvent) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+          highlight(null);
+      },
+      onDrop: (e: DragEvent) => {
+        e.preventDefault();
+        clearDrag();
+        if (
+          e.dataTransfer.getData("application/x-bb-task-deck") !==
+          drag.kind + ":" + drag.id
+        )
+          return;
+        run(async () => {
+          if (drag.kind === "folder") place(drag.id, id);
+          else {
+            const item = byId.get(drag.id);
+            if (item) {
+              await move(root(item), id || null);
+              search("");
+            }
+          }
+        });
+      },
+      style:
+        over === id
+          ? { backgroundColor: accent + "28", outline: "1px solid " + accent }
+          : undefined,
+    };
+  }
   const all = threads.filter((t) => !t.isArchived && !t.isHidden);
   const byId = new Map(all.map((t) => [t.id, t]));
   const current = byId.get(activeThreadId || "");
@@ -171,7 +257,7 @@ export function Sidebar({
     for (const row of family(t))
       if ((row.sectionId ?? null) !== id)
         await sdk.threads.update({ threadId: row.id, sectionId: id });
-    save("closed:folders:" + (id || ""), "");
+    reveal(id || "");
   }
   const q = query.trim().toLowerCase();
   const matching = new Set<string>();
@@ -183,7 +269,7 @@ export function Sidebar({
           t.environment?.branchName,
           projectNames.get(t.projectId),
           t.providerId,
-          sections.find((s) => s.id === root(t).sectionId)?.name,
+          paths.get(root(t).sectionId || "")?.path,
         ]
           .join(" ")
           .toLowerCase()
@@ -202,24 +288,48 @@ export function Sidebar({
         Number(b.isPinned) - Number(a.isPinned) || b.updatedAt - a.updatedAt,
     );
   const roots = visible.filter((t) => !byId.has(t.parentThreadId || ""));
+  const folderRows = new Map<string, Thread[]>();
+  const counts = new Map<string, number>();
+  for (const t of roots) {
+    const f = paths.get(t.sectionId || "");
+    const id = f?.id || "";
+    const rows = folderRows.get(id) ?? [];
+    rows.push(t);
+    folderRows.set(id, rows);
+    for (const key of [...(f?.ancestors ?? []), id])
+      counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const parents = new Set(folders.map((f) => f.parent));
+  const hits = new Set<string>();
+  if (q)
+    for (const f of folders)
+      if (f.path.toLowerCase().includes(q))
+        for (const id of [...f.ancestors, f.id]) hits.add(id);
   const groups =
     view === "projects"
       ? projects
           .map((p) => ({
             id: p.id,
             name: p.name,
+            depth: 0,
             rows: roots.filter((t) => t.projectId === p.id),
           }))
           .filter((g) => g.rows.length)
-      : [...sections, { id: "", name: "Без папки" }].map((s) => ({
-          ...s,
-          rows: roots.filter((t) =>
-            s.id
-              ? t.sectionId === s.id
-              : !sections.some((f) => f.id === t.sectionId),
-          ),
-        }));
-  function editor(id: string) {
+      : [...folders, { id: "", name: "Без папки", ancestors: [] as string[] }]
+          .filter((f) =>
+            q
+              ? counts.has(f.id) || hits.has(f.id)
+              : !f.ancestors.some(
+                  (id) => prefs["closed:folders:" + id] === "1",
+                ),
+          )
+          .map((f) => ({
+            id: f.id,
+            name: f.name,
+            depth: f.ancestors.length,
+            rows: folderRows.get(f.id) ?? [],
+          }));
+  function editor(id: string, parent = "") {
     return (
       <form
         className="my-1 flex gap-1"
@@ -232,6 +342,11 @@ export function Sidebar({
               const folder = await sdk.threadSections.create({
                 name: name.trim(),
               });
+              if (parent) {
+                save("parent:" + folder.id, parent);
+                reveal(parent);
+              }
+              search("");
               save("view", "folders");
               if (include && current) {
                 check(false);
@@ -297,6 +412,7 @@ export function Sidebar({
               </span>
             )}
             <a
+              {...draggable("thread", t.id)}
               href={t.href}
               data-sidebar-thread-shortcut-target=""
               data-sidebar-thread-id={t.id}
@@ -347,14 +463,15 @@ export function Sidebar({
             <div className="mb-1 break-words text-muted-foreground">
               Всё дерево · {main.displayTitle} ({family(main).length})
             </div>
-            {[...sections, { id: "", name: "Без папки" }].map((s) => (
+            {[...folders, { id: "", path: "Без папки" }].map((s) => (
               <button
                 key={s.id}
+                title={s.path}
                 className="block w-full truncate rounded px-1 py-1 text-left hover:bg-muted"
                 onClick={() => run(() => move(main, s.id || null))}
               >
                 {(main.sectionId || "") === s.id ? "✓ " : ""}
-                {s.name}
+                {s.path}
               </button>
             ))}
             <button
@@ -486,11 +603,22 @@ export function Sidebar({
         value={query}
         onChange={(e) => search(e.target.value)}
       />
+      {drag && (
+        <div
+          className="sticky top-0 z-10 my-1 rounded-md border border-dashed border-border bg-background p-2 text-center"
+          {...destination("")}
+          data-drop-root=""
+        >
+          {drag.kind === "folder"
+            ? "На верхний уровень"
+            : "Убрать дерево из папки"}
+        </div>
+      )}
       {status === "error"
         ? "Ошибка загрузки"
         : status === "loading"
           ? "Загрузка…"
-          : q && !visible.length
+          : q && !visible.length && !groups.length
             ? "Ничего не найдено"
             : view === "recent"
               ? visible.map((t) => row(t, 0, color(prefs, root(t).sectionId)))
@@ -499,7 +627,7 @@ export function Sidebar({
                     closed = !q && prefs[key] === "1",
                     folder = view === "folders" && !!g.id,
                     c = folder ? color(prefs, g.id) : accent;
-                  if (q && !g.rows.length) return null;
+
                   const projectId =
                     view === "projects"
                       ? g.id
@@ -507,10 +635,22 @@ export function Sidebar({
                         projects.find((p) => p.isPersonal)?.id ||
                         projects[0]?.id;
                   return (
-                    <section key={g.id} className="mt-2">
-                      <div className="flex items-center gap-1">
+                    <section
+                      key={g.id}
+                      data-folder={folder ? g.id : undefined}
+                      className="mt-2"
+                      style={{ marginLeft: Math.min(6, g.depth) * 10 }}
+                    >
+                      <div
+                        className="flex items-center gap-1 rounded-md"
+                        {...(folder || drag?.kind === "thread"
+                          ? destination(g.id)
+                          : {})}
+                      >
                         <button
                           className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 font-medium hover:bg-muted"
+                          {...(folder ? draggable("folder", g.id) : {})}
+                          title={paths.get(g.id)?.path || g.name}
                           aria-expanded={!closed}
                           onClick={() => save(key, closed ? "" : "1")}
                         >
@@ -533,9 +673,19 @@ export function Sidebar({
                           />
                           <span className="truncate">{g.name}</span>
                           <span className="text-muted-foreground">
-                            {g.rows.length}
+                            {folder ? counts.get(g.id) || 0 : g.rows.length}
                           </span>
                         </button>
+                        {folder && (
+                          <button
+                            className={small}
+                            title="Новая подпапка"
+                            aria-label={"Создать подпапку в " + g.name}
+                            onClick={() => toggle("sub:" + g.id)}
+                          >
+                            <Icon name="FolderPlus" className="size-3.5" />
+                          </button>
+                        )}
                         {folder && (
                           <button
                             className={small}
@@ -575,9 +725,48 @@ export function Sidebar({
                           </button>
                         )}
                       </div>
+                      {folder && panel === "sub:" + g.id && (
+                        <div className="rounded-lg border border-border p-2">
+                          <div className="break-words">
+                            Новая подпапка · {paths.get(g.id)?.path}
+                          </div>
+                          {editor("", g.id)}
+                          {current && (
+                            <label className="flex items-start gap-1.5">
+                              <input
+                                type="checkbox"
+                                checked={include}
+                                onChange={(e) => check(e.target.checked)}
+                              />
+                              Добавить текущее дерево (
+                              {family(root(current)).length})
+                            </label>
+                          )}
+                        </div>
+                      )}
                       {folder && panel === "edit:" + g.id && (
                         <div className="rounded-lg border border-border p-2">
                           {editor(g.id)}
+                          <label>
+                            Родительская папка
+                            <select
+                              className={field}
+                              value={paths.get(g.id)?.parent || ""}
+                              onChange={(e) => {
+                                const target = e.target.value;
+                                run(async () => place(g.id, target));
+                              }}
+                            >
+                              <option value="">Верхний уровень</option>
+                              {folders
+                                .filter((f) => canPlace(folders, g.id, f.id))
+                                .map((f) => (
+                                  <option key={f.id} value={f.id}>
+                                    {f.path}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
                           <Colors
                             value={c}
                             change={(v) => save("color:" + g.id, v)}
@@ -587,7 +776,7 @@ export function Sidebar({
                       {!closed &&
                         (g.rows.length ? (
                           g.rows.map((t) => row(t, 0, c))
-                        ) : (
+                        ) : folder && parents.has(g.id) ? null : (
                           <div className="px-3 py-2 text-muted-foreground">
                             Пока пусто
                           </div>

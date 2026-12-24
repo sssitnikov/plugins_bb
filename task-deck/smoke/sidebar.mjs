@@ -26,7 +26,10 @@ const sdk = {
   },
   threadSections: {
     create: async ({ name }) => {
-      const s = { id: "folder", name };
+      const s = {
+        id: sections.length ? "folder" + sections.length : "folder",
+        name,
+      };
       sections.push(s);
       return s;
     },
@@ -97,6 +100,62 @@ await click("#ec4899");
 assert.equal(JSON.parse(stored)["color:folder"], "#ec4899");
 await click("Новый тред · Test");
 assert.equal(compose.placement.sectionId, "folder");
+const folder = (id) => root.root.findByProps({ "data-folder": id });
+async function sub(id, name) {
+  await act(async () =>
+    folder(id).findByProps({ title: "Новая подпапка" }).props.onClick(),
+  );
+  await change({ placeholder: "Название папки" }, name);
+  await act(async () =>
+    root.root.findByType("form").props.onSubmit({ preventDefault() {} }),
+  );
+}
+const handle = (id) =>
+  folder(id)
+    .findAllByType("button")
+    .find((b) => b.props.draggable);
+async function drag(source, target, allowed = true) {
+  const data = new Map();
+  const event = {
+    preventDefault() {},
+    dataTransfer: {
+      setData: (k, v) => data.set(k, v),
+      getData: (k) => data.get(k),
+    },
+  };
+  await act(async () => source.props.onDragStart(event));
+  const zone = target
+    ? handle(target).parent
+    : root.root.findByProps({ "data-drop-root": "" });
+  if (allowed) {
+    await act(async () => zone.props.onDragOver(event));
+    await act(async () => zone.props.onDrop(event));
+  } else {
+    assert.equal(zone.props.onDrop, undefined);
+    await act(async () => source.props.onDragEnd());
+  }
+}
+await sub("folder", "Android");
+await sub("folder1", "Regression");
+assert.equal(handle("folder2").props.title, "QA / Android / Regression");
+await drag(handle("folder"), "folder2", false);
+await drag(root.root.findByProps({ "data-sidebar-thread-id": "b" }), "folder2");
+assert.deepEqual(
+  threads.map((t) => t.sectionId),
+  ["folder2", "folder2", "folder2"],
+);
+await act(async () => handle("folder").props.onClick());
+assert.equal(root.root.findAllByType("a").length, 0);
+await change({ type: "search" }, "regression");
+assert.equal(root.root.findAllByType("a").length, 3);
+await change({ type: "search" }, "");
+await act(async () => handle("folder").props.onClick());
+await drag(handle("folder1"), "");
+assert.equal(handle("folder2").props.title, "Android / Regression");
+await drag(handle("folder1"), "folder");
+assert.equal(handle("folder2").props.title, "QA / Android / Regression");
+await drag(root.root.findByProps({ "data-sidebar-thread-id": "a" }), "");
+assert.ok(threads.every((t) => t.sectionId === null));
 await click("Сабтреды");
 assert.equal(root.root.findAllByType("a").length, 1);
 await click("Organize ⌄");
