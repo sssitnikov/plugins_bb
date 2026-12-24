@@ -380,9 +380,20 @@ export function Sidebar({
     const closed = !q && prefs["tree:" + t.id] === "1",
       selected = activeThreadId === t.id;
     const main = root(t);
+    const inline = [
+      {
+        key: "task-deck-move-tree",
+        group: "2_organize",
+        action: {
+          label: "Переместить дерево в папку",
+          icon: "Folder" as const,
+          run: () => toggle("move:" + t.id),
+        },
+      },
+    ];
     return (
       <div key={t.id}>
-        <Context thread={t}>
+        <Context thread={t} inline={inline}>
           <div
             className="group flex min-w-0 items-center rounded-md py-0.5 hover:bg-muted"
             style={{
@@ -441,18 +452,27 @@ export function Sidebar({
               )}
             </a>
             <Glyph indicator={t.indicator} size="compact" />
-            <button
-              className={small + " text-muted-foreground"}
-              title="Переместить дерево в папку"
-              onClick={() => toggle("move:" + t.id)}
-            >
-              <Icon name="FolderInput" className="size-3.5" />
-            </button>
             <Menu
               thread={t}
+              inline={inline}
               trigger={(props) => (
-                <button {...props} className={small} title="Действия треда">
-                  <Icon name="Ellipsis" className="size-4" />
+                <button
+                  {...props}
+                  className={small + " text-muted-foreground"}
+                  title="Действия треда"
+                  aria-label={"Действия треда · " + t.displayTitle}
+                >
+                  <svg
+                    aria-hidden="true"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 16 16"
+                    fill="currentColor"
+                  >
+                    <circle cx="3" cy="8" r="1.35" />
+                    <circle cx="8" cy="8" r="1.35" />
+                    <circle cx="13" cy="8" r="1.35" />
+                  </svg>
                 </button>
               )}
             />

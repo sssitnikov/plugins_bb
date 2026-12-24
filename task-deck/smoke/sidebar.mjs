@@ -48,7 +48,8 @@ globalThis.__bbPluginRuntime = {
       projects: [{ name: "Test", id: "p" }],
       status: "ready",
     }),
-    experimental_ThreadActionsMenu: () => null,
+    experimental_ThreadActionsMenu: (p) =>
+      p.trigger({ onClick: p.inline[0].action.run }),
     experimental_ThreadActionsContextMenu: (p) => p.children,
     experimental_Icon: () => null,
     experimental_ThreadStatusGlyph: () => null,
@@ -85,6 +86,19 @@ const change = (p, value) =>
       .findByProps(p)
       .props.onChange({ target: { value, checked: true } });
   });
+assert.equal(
+  root.root.findAllByProps({ title: "Переместить дерево в папку" }).length,
+  0,
+);
+assert.equal(root.root.findAllByProps({ title: "Действия треда" }).length, 3);
+assert.equal(
+  root.root
+    .findByProps({ "aria-label": "Действия треда · a" })
+    .findAllByType("circle").length,
+  3,
+);
+await click("Действия треда");
+assert.ok(root.root.findAllByProps({ title: "Без папки" }).length >= 2);
 await click("Новая папка");
 await change({ placeholder: "Название папки" }, "QA");
 await change({ type: "checkbox" }, true);
