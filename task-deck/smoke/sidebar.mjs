@@ -369,20 +369,20 @@ await drag(sibling("e"), () => sibling("b").parent, true, {
 assert.deepEqual(siblings(), ["b", "e"]);
 assert.equal(threads.at(-1).parentThreadId, "a");
 threads.pop();
-const pinMenu = (id, key) =>
+const runMenu = (id, key) =>
   act(async () =>
     menus
       .get(id)
       .find((x) => x.key === key)
       .action.run(),
   );
-await pinMenu("a", "task-deck-pin-up");
+await runMenu("a", "task-deck-pin-up");
 assert.deepEqual(pins.at(-1), {
   threadId: "a",
   previousThreadId: null,
   nextThreadId: "d",
 });
-await pinMenu("d", "task-deck-pin-down");
+await runMenu("d", "task-deck-pin-down");
 assert.deepEqual(pins.at(-1), {
   threadId: "d",
   previousThreadId: "a",
@@ -405,7 +405,7 @@ await nest("c", "b");
 const before = updates.length;
 await nest("a", "c", false);
 await nest("b", "b", false);
-await nest("b", "a", false);
+await nest("b", "a"); // centre of current parent is a no-op, edges can detach
 assert.equal(updates.length, before);
 await detach("b");
 assert.deepEqual(
@@ -414,11 +414,15 @@ assert.deepEqual(
 );
 await drag(thread("a"), "folder2");
 await nest("b", "a");
-assert.deepEqual(updates.at(-1), {
-  threadId: "b",
-  parentThreadId: "a",
-  sectionId: "folder2",
-});
+assert.equal(threads[2].sectionId, "folder2");
+assert.deepEqual(
+  updates.findLast((x) => x.threadId === "b"),
+  {
+    threadId: "b",
+    parentThreadId: "a",
+    sectionId: "folder2",
+  },
+);
 assert.deepEqual(
   threads.map((t) => t.parentThreadId),
   [null, "a", "b", null],
@@ -469,5 +473,63 @@ await drag(thread("c"), () => thread("b").parent, true, {
 });
 assert.equal(JSON.parse(stored)["order:projects:c"], "20");
 assert.equal(JSON.parse(stored)["order:recent:c"], "10");
+await click("Organize ⌄");
+await click("Папки");
+const edge = (id, group, end) =>
+  drag(thread(id), () =>
+    root.root.findByProps({ "data-edge-zone": "edge:" + group + ":" + end }),
+  );
+const rendered = () =>
+  root.root.findAllByType("a").map((a) => a.props["data-sidebar-thread-id"]);
+await nest("c", "b");
+await edge("c", "folder2", "start");
+assert.equal(threads[2].parentThreadId, null);
+assert.equal(threads[2].sectionId, "folder2");
+assert.ok(rendered().indexOf("c") < rendered().indexOf("b"));
+await edge("c", "folder2", "end");
+assert.ok(rendered().indexOf("b") < rendered().indexOf("c"));
+await nest("c", "b");
+await nest("b", "a");
+await drag(thread("c"), () => thread("b").parent, true, {
+  clientY: 2,
+  checkLine: true,
+});
+assert.equal(threads[2].parentThreadId, "a");
+assert.ok(rendered().indexOf("c") < rendered().indexOf("b"));
+await edge("c", "children:a", "end");
+assert.equal(threads[2].parentThreadId, "a");
+assert.ok(rendered().indexOf("c") > rendered().indexOf("b"));
+await edge("c", "children:a", "start");
+assert.ok(rendered().indexOf("c") < rendered().indexOf("b"));
+await drag(thread("c"), () => thread("a").parent, true, {
+  clientY: 28,
+  checkLine: true,
+});
+assert.equal(threads[2].parentThreadId, null);
+assert.equal(threads[2].sectionId, "folder2");
+await edge("d", "folder2", "end");
+assert.deepEqual(pins.at(-1), {
+  threadId: "d",
+  previousThreadId: "a",
+  nextThreadId: null,
+});
+await edge("d", "folder2", "start");
+assert.deepEqual(pins.at(-1), {
+  threadId: "d",
+  previousThreadId: null,
+  nextThreadId: "a",
+});
+await edge("c", "children:a", "start");
+assert.equal(threads[2].parentThreadId, "a");
+assert.ok(rendered().indexOf("c") < rendered().indexOf("b"));
+await runMenu("c", "task-deck-last");
+assert.ok(rendered().indexOf("c") > rendered().indexOf("b"));
+await runMenu("c", "task-deck-first");
+assert.ok(rendered().indexOf("c") < rendered().indexOf("b"));
+await nest("c", "b");
+await runMenu("c", "task-deck-promote");
+assert.equal(threads[2].parentThreadId, "a");
+assert.ok(rendered().indexOf("c") > rendered().indexOf("b"));
+assert.ok(!menus.get("c").some((x) => x.key === "task-deck-promote"));
 await act(async () => root.unmount());
 console.log("Sidebar OK");

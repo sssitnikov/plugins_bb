@@ -235,57 +235,66 @@ export function Sidebar({
       onDragEnd: clearDrag,
     };
   }
-  function reorder(sourceId: string, targetId: string, before: boolean) {
-    const source = byId.get(sourceId),
-      target = byId.get(targetId);
-    if (!source || !target || sourceId === targetId) return;
-    if (source.isPinned && target.isPinned) {
-      const rest = pinned.filter((t) => t.id !== sourceId),
-        ti = rest.findIndex((t) => t.id === targetId);
-      if (ti === -1) return;
-      return run(async () => {
-        if (before)
-          await sdk.threads.reorderPinned({
-            threadId: sourceId,
-            previousThreadId: rest[ti - 1]?.id ?? null,
-            nextThreadId: targetId,
-          });
-        else
-          await sdk.threads.reorderPinned({
-            threadId: sourceId,
-            previousThreadId: targetId,
-            nextThreadId: rest[ti + 1]?.id ?? null,
-          });
-      });
-    }
-    const ids = all
-      .filter((t) => t.id !== sourceId && sameList(source, t))
-      .sort(byManual)
-      .map((t) => t.id);
-    const index = ids.indexOf(targetId);
+  // Compute the position from the destination list, before the SDK refreshes the sidebar.
+  async function placeInList(
+    item: Thread,
+    rows: Thread[],
+    before: boolean,
+    target?: Thread,
+    changeParent?: () => Promise<void>,
+  ) {
+    const peers = rows.filter(
+      (t) => t.id !== item.id && !!t.isPinned === !!item.isPinned,
+    );
+    const anchor =
+      target && !!target.isPinned === !!item.isPinned ? target : undefined;
+    let index = anchor
+      ? peers.findIndex((t) => t.id === anchor.id)
+      : before
+        ? 0
+        : peers.length;
     if (index < 0) return;
-    ids.splice(index + (before ? 0 : 1), 0, sourceId);
-    const next = read(snapshot());
-    ids.forEach((id, i) => {
-      next[orderKey(id)] = String((i + 1) * 10);
-    });
-    localStorage.setItem(storageKey, JSON.stringify(next));
-    preferences.dispatchEvent(new Event("change"));
+    if (anchor && !before) index++;
+    if (target && !anchor) index = item.isPinned ? peers.length : 0;
+    await changeParent?.();
+    if (item.isPinned) {
+      const neighbor = peers[index] ?? peers[index - 1];
+      if (!neighbor) return;
+      const rest = pinned.filter((t) => t.id !== item.id);
+      const at =
+        rest.findIndex((t) => t.id === neighbor.id) +
+        (index === peers.length ? 1 : 0);
+      await sdk.threads.reorderPinned({
+        threadId: item.id,
+        previousThreadId: rest[at - 1]?.id ?? null,
+        nextThreadId: rest[at]?.id ?? null,
+      });
+    } else {
+      const ids = peers.map((t) => t.id);
+      ids.splice(index, 0, item.id);
+      const next = read(snapshot());
+      ids.forEach((id, i) => {
+        next[orderKey(id)] = String((i + 1) * 10);
+      });
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      preferences.dispatchEvent(new Event("change"));
+    }
   }
   function orderKey(id: string) {
     return view === "folders" ? "order:" + id : "order:" + view + ":" + id;
   }
-  function sameList(a: Thread, b: Thread) {
-    if (!!a.isPinned !== !!b.isPinned) return false;
-    if (view === "recent") return true;
-    if (a.parentThreadId !== b.parentThreadId) return false;
-    if (a.parentThreadId) return true;
-    if (view === "projects") return a.projectId === b.projectId;
-    return (
-      (paths.get(a.sectionId || "")?.id ?? "") ===
-      (paths.get(b.sectionId || "")?.id ?? "")
-    );
+  function listKey(t: Thread) {
+    if (view === "recent") return "recent";
+    if (t.parentThreadId && byId.has(t.parentThreadId))
+      return "children:" + t.parentThreadId;
+    return view === "projects"
+      ? "project:" + t.projectId
+      : "folder:" + (paths.get(t.sectionId || "")?.id ?? "");
   }
+  function sameList(a: Thread, b: Thread) {
+    return listKey(a) === listKey(b);
+  }
+
   function dropMode(e: DragEvent): boolean | null {
     const rect = e.currentTarget.getBoundingClientRect();
     const rel = (e.clientY - rect.top) / rect.height;
@@ -294,6 +303,103 @@ export function Sidebar({
     if (rel > 2 / 3) return false;
     return null;
   }
+  function crossMove(a: Thread, b: Thread) {
+    if (sameList(a, b) || a.id === b.id) return false;
+    if (b.parentThreadId) {
+      const parent = byId.get(b.parentThreadId);
+      return !!parent && canNest(a.id, parent);
+    }
+    return view !== "projects" || a.projectId === b.projectId;
+  }
+  async function moveToRoot(item: Thread, section: string | null) {
+    if (view === "recent") return;
+    const dest = view === "projects" ? (root(item).sectionId ?? null) : section;
+    if (item.parentThreadId) await branch(item, dest);
+    else if ((item.sectionId ?? null) !== dest) await move(item, dest);
+  }
+  function edgeZone(
+    rows: Thread[],
+    moveTo: string | null,
+    atStart: boolean,
+    parent?: Thread,
+  ) {
+    if (drag?.kind !== "thread" || busy) return null;
+    const item = byId.get(drag.id);
+    if (!item) return null;
+    const changingParent = parent && item.parentThreadId !== parent.id;
+    if (changingParent && !canNest(item.id, parent)) return null;
+    if (!parent && view === "projects" && item.projectId !== rows[0]?.projectId)
+      return null;
+    const name = parent
+      ? "children:" + parent.id
+      : (moveTo ?? (view === "projects" ? rows[0]?.projectId : "list"));
+    const zone = "edge:" + name + ":" + (atStart ? "start" : "end");
+    return (
+      <div
+        key={zone}
+        data-edge-zone={zone}
+        className="rounded py-1 text-center text-[10px] text-muted-foreground hover:bg-muted"
+        title={atStart ? "В начало списка" : "В конец списка"}
+        style={
+          pos === zone ? { boxShadow: "inset 0 2px 0 " + accent } : undefined
+        }
+        onDragOver={(e: DragEvent) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          setPos(zone);
+          highlight(null);
+        }}
+        onDragLeave={(e: DragEvent) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+            setPos((prev) => (prev === zone ? null : prev));
+        }}
+        onDrop={(e: DragEvent) => {
+          e.preventDefault();
+          const sourceId = drag.id;
+          clearDrag();
+          if (
+            e.dataTransfer.getData("application/x-bb-task-deck") !==
+            "thread:" + sourceId
+          )
+            return;
+          run(async () => {
+            const peers = parent
+              ? (children.get(parent.id) ?? [])
+              : view === "recent"
+                ? all
+                : view === "projects"
+                  ? all.filter(
+                      (t) =>
+                        !byId.has(t.parentThreadId || "") &&
+                        t.projectId === item.projectId,
+                    )
+                  : all.filter(
+                      (t) =>
+                        !byId.has(t.parentThreadId || "") &&
+                        (paths.get(t.sectionId || "")?.id || "") ===
+                          (moveTo || ""),
+                    );
+            const sorted = [...peers].sort(item.isPinned ? pinLess : byManual);
+            await placeInList(
+              item,
+              sorted,
+              atStart,
+              undefined,
+              parent
+                ? changingParent
+                  ? () => reparent(item, parent)
+                  : undefined
+                : () => moveToRoot(item, moveTo || null),
+            );
+            search("");
+          });
+        }}
+      >
+        {atStart ? "↑ В начало" : "↓ В конец"}
+        {parent ? " сабтредов" : ""}
+      </div>
+    );
+  }
   function destination(id: string, target?: Thread, top = false) {
     const zone = target ? "thread:" + target.id : id;
     const source = drag?.kind === "thread" ? byId.get(drag.id) : undefined;
@@ -301,10 +407,12 @@ export function Sidebar({
     const reorderable =
       !!target &&
       !!source &&
+      !!source.isPinned === !!target.isPinned &&
       sameList(source, target) &&
       source.id !== target.id;
+    const crossList = !!target && !!source && crossMove(source, target);
     if (target && !source) return {};
-    if (target && !nestable && !reorderable) return {};
+    if (target && !nestable && !reorderable && !crossList) return {};
     if (
       (!target && !top && view !== "folders") ||
       !drag ||
@@ -317,7 +425,10 @@ export function Sidebar({
         e.preventDefault();
 
         const before = target ? dropMode(e) : null;
-        if (target && (before === null ? !nestable : !reorderable)) {
+        if (
+          target &&
+          (before === null ? !nestable : !(reorderable || crossList))
+        ) {
           e.dataTransfer.dropEffect = "none";
           setPos(null);
           highlight(null);
@@ -349,7 +460,30 @@ export function Sidebar({
           return;
         if (target && before === null && !nestable) return;
         if (target && before !== null) {
-          if (reorderable) reorder(drag.id, target.id, before);
+          if (source && (reorderable || crossList)) {
+            const rows = all
+              .filter((t) => sameList(t, target))
+              .sort(source.isPinned ? pinLess : byManual);
+            run(async () => {
+              await placeInList(
+                source,
+                rows,
+                before,
+                target,
+                !crossList
+                  ? undefined
+                  : async () => {
+                      if (target.parentThreadId)
+                        await reparent(
+                          source,
+                          byId.get(target.parentThreadId)!,
+                        );
+                      else await moveToRoot(source, target.sectionId ?? null);
+                    },
+              );
+              search("");
+            });
+          }
           return;
         }
         run(async () => {
@@ -449,6 +583,7 @@ export function Sidebar({
       parentThreadId: target?.id ?? null,
       sectionId,
     });
+    await syncDescendants(item, sectionId);
     reveal(sectionId ?? "");
     save("closed:projects:" + group.projectId, "");
     let ancestor: Thread | undefined = target ?? undefined;
@@ -491,10 +626,13 @@ export function Sidebar({
       parentThreadId: null,
       sectionId: id,
     });
+    await syncDescendants(item, id);
+    reveal(id || "");
+  }
+  async function syncDescendants(item: Thread, id: string | null) {
     for (const row of family(item).slice(1))
       if ((row.sectionId ?? null) !== id)
         await sdk.threads.update({ threadId: row.id, sectionId: id });
-    reveal(id || "");
   }
   const q = query.trim().toLowerCase();
   const matching = new Set<string>();
@@ -533,8 +671,7 @@ export function Sidebar({
     const v = prefs[orderKey(t.id)];
     return v === undefined ? null : Number(v);
   };
-  const stamp = (t: Thread) =>
-    t.experimental_statusChangedAt || t.updatedAt;
+  const stamp = (t: Thread) => t.experimental_statusChangedAt ?? t.createdAt;
   const byManual: (a: Thread, b: Thread) => number = (a, b) => {
     const oa = orderOf(a),
       ob = orderOf(b);
@@ -549,13 +686,20 @@ export function Sidebar({
         Number(b.isPinned) - Number(a.isPinned) ||
         (a.isPinned ? pinLess(a, b) : byManual(a, b)),
     );
-  const visible = all
-    .filter((t) => !q || matching.has(t.id))
-    .sort(
-      (a, b) =>
-        Number(b.isPinned) - Number(a.isPinned) ||
-        (a.isPinned ? pinLess(a, b) : byManual(a, b)),
-    );
+  const ordered = [...all].sort(
+    (a, b) =>
+      Number(b.isPinned) - Number(a.isPinned) ||
+      (a.isPinned ? pinLess(a, b) : byManual(a, b)),
+  );
+  const visible = ordered.filter((t) => !q || matching.has(t.id));
+  const peerLists = new Map<string, Thread[]>();
+  const peerKey = (t: Thread) => (t.isPinned ? "pin:" : "normal:") + listKey(t);
+  for (const t of ordered) {
+    const key = peerKey(t);
+    const list = peerLists.get(key) ?? [];
+    list.push(t);
+    peerLists.set(key, list);
+  }
   const roots = visible.filter((t) => !byId.has(t.parentThreadId || ""));
   const folderRows = new Map<string, Thread[]>();
   const matchingFolders = new Set<string>();
@@ -679,6 +823,45 @@ export function Sidebar({
           run: () => run(() => reparent(t, null)),
         },
       });
+    const parent = byId.get(t.parentThreadId || "");
+    const grandparent = byId.get(parent?.parentThreadId || "");
+    if (parent && grandparent && canNest(t.id, grandparent))
+      inline.push({
+        key: "task-deck-promote",
+        group: "2_organize",
+        action: {
+          label: "На уровень выше",
+          icon: "ArrowUp",
+          run: () =>
+            run(() =>
+              view === "recent"
+                ? reparent(t, grandparent)
+                : placeInList(
+                    t,
+                    children.get(grandparent.id) ?? [],
+                    false,
+                    parent,
+                    () => reparent(t, grandparent),
+                  ),
+            ),
+        },
+      });
+    const peers = peerLists.get(peerKey(t)) ?? [];
+    for (const first of [true, false]) {
+      if (peers.length < 2 || peers[first ? 0 : peers.length - 1].id === t.id)
+        continue;
+      inline.push({
+        key: first ? "task-deck-first" : "task-deck-last",
+        group: "2_organize",
+        action: {
+          label:
+            (first ? "В начало" : "В конец") +
+            (parent && view !== "recent" ? " сабтредов" : " списка"),
+          icon: first ? "ArrowUp" : "ArrowDown",
+          run: () => run(() => placeInList(t, peers, first)),
+        },
+      });
+    }
     const pin = pinNeighbors.get(t.id);
     if (t.isPinned && pin?.prev) {
       const above = pin.prev,
@@ -897,7 +1080,9 @@ export function Sidebar({
             </button>
           </form>
         )}
+        {!closed && nest.length > 0 && edgeZone(nest, null, true, t)}
         {!closed && nest.map((x) => row(x, depth + 1, c))}
+        {!closed && nest.length > 0 && edgeZone(nest, null, false, t)}
       </div>
     );
   }
@@ -1020,7 +1205,13 @@ export function Sidebar({
           : q && !visible.length && !groups.length
             ? "Ничего не найдено"
             : view === "recent"
-              ? visible.map((t) => row(t, 0, color(prefs, root(t).sectionId)))
+              ? [
+                  edgeZone(visible, null, true),
+                  ...visible.map((t) =>
+                    row(t, 0, color(prefs, root(t).sectionId)),
+                  ),
+                  edgeZone(visible, null, false),
+                ]
               : groups.map((g, gi) => {
                   const key = "closed:" + view + ":" + g.id,
                     closed = !q && prefs[key] === "1",
@@ -1290,6 +1481,12 @@ export function Sidebar({
                         </div>
                       )}
                       {!closed &&
+                        edgeZone(
+                          g.rows,
+                          view === "folders" ? g.id : null,
+                          true,
+                        )}
+                      {!closed &&
                         (g.rows.length ? (
                           g.rows.map((t) => row(t, 0, c))
                         ) : folder && parents.has(g.id) ? null : (
@@ -1297,6 +1494,13 @@ export function Sidebar({
                             Пока пусто
                           </div>
                         ))}
+                      {!closed && g.rows.length
+                        ? edgeZone(
+                            g.rows,
+                            view === "folders" ? g.id : null,
+                            false,
+                          )
+                        : null}
                     </section>
                   );
                 })}
