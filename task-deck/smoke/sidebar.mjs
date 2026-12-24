@@ -32,6 +32,7 @@ threads.push({
   pinSortKey: "1",
   pinnedAt: 1,
 });
+threads.find((t) => t.id === "c").providerId = "claude-code";
 const menus = new Map();
 const iconNames = [];
 const sdk = {
@@ -76,7 +77,10 @@ globalThis.__bbPluginRuntime = {
     experimental_ProviderIcon: "test-agent-icon",
     experimental_useProviders: () => ({
       status: "ready",
-      providers: [{ id: "codex", displayName: "Codex" }],
+      providers: [
+        { id: "codex", displayName: "Codex" },
+        { id: "claude-code", displayName: "Claude Code" },
+      ],
     }),
     experimental_ThreadRowMetadata: "test-row-metadata",
     experimental_useSidebarThreads: () => ({
@@ -144,9 +148,10 @@ assert.equal(
   root.root.findByType("test-link").props.href,
   "https://jira.example.org/browse/QA-42",
 );
-assert.ok(
-  root.root.findAllByType("test-agent-icon").length >= 4,
-  "agent icon on the left of every row",
+assert.equal(
+  root.root.findAllByType("test-agent-icon").length,
+  2,
+  "agent icon once per run of same-agent rows",
 );
 assert.ok(JSON.stringify(root.toJSON()).includes("Codex"));
 await click("Действия треда");
