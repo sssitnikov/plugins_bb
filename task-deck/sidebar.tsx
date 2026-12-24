@@ -963,7 +963,7 @@ export function Sidebar({
                           : {})}
                       >
                         <button
-                          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 font-medium hover:bg-muted"
+                          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-0.5 font-medium hover:bg-muted"
                           {...(folder ? draggable("folder", g.id) : {})}
                           title={paths.get(g.id)?.path || g.name}
                           aria-expanded={!closed}
