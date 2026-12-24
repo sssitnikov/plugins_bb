@@ -158,6 +158,10 @@ assert.equal(
 await click("Название и цвет папки");
 await click("#ec4899");
 assert.equal(JSON.parse(stored)["color:folder"], "#ec4899");
+await click("Organize ⌄");
+await change({ "aria-label": "Базовый адрес Jira" }, "https://jira.example.org/");
+assert.equal(JSON.parse(stored)["jira"], "https://jira.example.org/");
+await click("Organize ⌄");
 await click("Действия папки");
 await click("Новый тред · Test");
 assert.equal(root.root.findAllByProps({ title: "Новая подпапка" }).length, 0);

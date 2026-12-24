@@ -70,6 +70,9 @@ function color(p: Record<string, string>, id?: string | null) {
 export function useAccent(id?: string | null) {
   return color(usePrefs(), id);
 }
+export function useTrackerBase() {
+  return usePrefs().jira || trackerBase;
+}
 const actionStyle =
   "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted focus-visible:bg-muted";
 const small =
@@ -154,7 +157,8 @@ export function Sidebar({
     [busy, wait] = useState(false),
     [include, check] = useState(false);
   const view = prefs.view || "folders",
-    accent = color(prefs);
+    accent = color(prefs),
+    base = useTrackerBase();
   const folders = folderTree(sections, prefs);
   const paths = new Map(folders.map((f) => [f.id, f]));
   const [drag, setDrag] = useState<{
@@ -496,7 +500,7 @@ export function Sidebar({
     const main = root(t);
     const ticket = taskTarget(
       labels[t.id] || "",
-      trackerBase,
+      base,
       t.title,
       t.environment?.branchName,
       t.titleFallback || t.displayTitle,
@@ -783,6 +787,17 @@ export function Sidebar({
           </label>
           Цвет акцента
           <Colors value={accent} change={(v) => save("accent", v)} />
+          <label className="block pt-1">
+            Базовый адрес Jira
+            <input
+              type="url"
+              aria-label="Базовый адрес Jira"
+              className={field}
+              placeholder={trackerBase || "https://jira.example.org"}
+              value={prefs.jira || ""}
+              onChange={(e) => save("jira", e.target.value.trim())}
+            />
+          </label>
           <button className="pt-1 font-medium" onClick={() => toggle("create")}>
             + Новая папка
           </button>

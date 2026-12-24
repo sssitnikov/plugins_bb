@@ -9,9 +9,8 @@ import {
   type ExperimentalThreadHeaderRowProps as Props,
   type PluginSidebarThread as Thread,
 } from "@get-bb/plugin-sdk/app";
-import { trackerBase } from "./tracker";
 import { taskTarget, parseLink, reference, forward } from "./logic";
-import { Sidebar, useAccent } from "./sidebar";
+import { Sidebar, useAccent, useTrackerBase } from "./sidebar";
 import { Log } from "./log";
 const transfer = new EventTarget();
 const modes = [
@@ -79,9 +78,10 @@ function Bar({ threadId, projectId, environment }: Props) {
       });
     return () => controller.abort();
   }, [sdk, picking, environmentId, projectId]);
+  const base = useTrackerBase();
   const targetTask = taskTarget(
     label,
-    trackerBase,
+    base,
     here?.title,
     branch,
     here?.titleFallback,
@@ -312,11 +312,11 @@ function Bar({ threadId, projectId, environment }: Props) {
                 run(async () => {
                   const raw = edit.trim();
                   const task = /^https?:\/\//i.test(raw)
-                    ? taskTarget(raw, trackerBase).href || raw
+                    ? taskTarget(raw, base).href || raw
                     : raw;
                   if (
                     /^https?:\/\//i.test(task) &&
-                    !taskTarget(task, trackerBase).href
+                    !taskTarget(task, base).href
                   )
                     throw Error(
                       "Нужна ссылка HTTPS вида https://jira.example.org/browse/QA-321",
