@@ -135,6 +135,45 @@ const change = (p, value) =>
       .findByProps(p)
       .props.onChange({ target: { value, checked: true } });
   });
+
+async function drag(source, target, allowed = true, extra = {}) {
+  const data = new Map();
+  const event = {
+    ...extra,
+    preventDefault() {},
+    dataTransfer: {
+      setData: (k, v) => data.set(k, v),
+      getData: (k) => data.get(k),
+    },
+  };
+  await act(async () => source.props.onDragStart(event));
+  const zone =
+    typeof target === "function"
+      ? target()
+      : target
+        ? handle(target).parent
+        : root.root.findByProps({ "data-drop-root": "" });
+  if (allowed) {
+    await act(async () => zone.props.onDragOver(event));
+    await act(async () => zone.props.onDrop(event));
+    return zone;
+  }
+  assert.equal(zone.props.onDrop, undefined);
+  await act(async () => source.props.onDragEnd());
+  return undefined;
+}
+await drag(
+  root.root.findByProps({ "data-sidebar-thread-id": "a" }),
+  () => root.root.findByProps({ "data-sidebar-thread-id": "d" }).parent,
+  true,
+  { altKey: true, clientY: 0 },
+);
+console.error("PINS:", JSON.stringify(pins));
+assert.deepEqual(
+  pins.at(-1),
+  { threadId: "a", previousThreadId: "d", nextThreadId: null },
+  "alt-drop reorders pinned threads via BB",
+);
 assert.equal(
   root.root.findAllByProps({ title: "Переместить дерево в папку" }).length,
   0,
@@ -236,31 +275,7 @@ const handle = (id) =>
   folder(id)
     .findAllByType("button")
     .find((b) => b.props.draggable);
-async function drag(source, target, allowed = true) {
-  const data = new Map();
-  const event = {
-    preventDefault() {},
-    dataTransfer: {
-      setData: (k, v) => data.set(k, v),
-      getData: (k) => data.get(k),
-    },
-  };
-  await act(async () => source.props.onDragStart(event));
-  const zone =
-    typeof target === "function"
-      ? target()
-      : target
-        ? handle(target).parent
-        : root.root.findByProps({ "data-drop-root": "" });
-  if (allowed) {
-    await act(async () => zone.props.onDragOver(event));
-    await act(async () => zone.props.onDrop(event));
-    return zone;
-  }
-  assert.equal(zone.props.onDrop, undefined);
-  await act(async () => source.props.onDragEnd());
-  return undefined;
-}
+
 await sub("folder", "Android");
 await sub("folder1", "Regression");
 for (const title of [
@@ -306,6 +321,30 @@ assert.deepEqual(
   threads.map((t) => t.sectionId),
   [null, null, "folder2", "folder2"],
 );
+threads.push({
+  id: "e",
+  projectId: "p",
+  parentThreadId: "a",
+  sectionId: null,
+  displayTitle: "e",
+  indicator: "none",
+  providerId: "codex",
+});
+await click("Organize ⌄");
+await click("Organize ⌄");
+await drag(
+  root.root.findByProps({ "data-sidebar-thread-id": "e" }),
+  () => root.root.findByProps({ "data-sidebar-thread-id": "b" }).parent,
+  true,
+  { altKey: true, clientY: 0 },
+);
+assert.equal(
+  JSON.parse(stored)["order:b"],
+  "10",
+  "alt-drop stores manual order",
+);
+assert.equal(JSON.parse(stored)["order:e"], "20");
+threads.pop();
 const pinMenu = (id, key) =>
   act(async () =>
     menus

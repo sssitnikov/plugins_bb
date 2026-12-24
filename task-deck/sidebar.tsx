@@ -203,6 +203,7 @@ export function Sidebar({
     id: string;
   } | null>(null);
   const [over, highlight] = useState<string | null>(null);
+  const [pos, setPos] = useState<string | null>(null);
   function reveal(id: string) {
     for (const key of [...(paths.get(id)?.ancestors ?? []), id])
       save("closed:folders:" + key, "");
@@ -217,6 +218,7 @@ export function Sidebar({
   function clearDrag() {
     setDrag(null);
     highlight(null);
+    setPos(null);
   }
   function draggable(kind: "thread" | "folder", id: string) {
     return {
@@ -233,10 +235,57 @@ export function Sidebar({
       onDragEnd: clearDrag,
     };
   }
+  function sameList(a: Thread, b: Thread) {
+    if (a.parentThreadId !== b.parentThreadId) return false;
+    if (a.parentThreadId) return true;
+    return (
+      (paths.get(a.sectionId || "")?.id ?? "") ===
+      (paths.get(b.sectionId || "")?.id ?? "")
+    );
+  }
+  function reorder(sourceId: string, targetId: string, before: boolean) {
+    const source = byId.get(sourceId),
+      target = byId.get(targetId);
+    if (!source || !target || sourceId === targetId) return;
+    if (source.isPinned && target.isPinned) {
+      const rest = pinned.filter((t) => t.id !== sourceId),
+        ti = rest.findIndex((t) => t.id === targetId);
+      if (ti === -1) return;
+      return run(async () => {
+        if (before)
+          await sdk.threads.reorderPinned({
+            threadId: sourceId,
+            previousThreadId: rest[ti - 1]?.id ?? null,
+            nextThreadId: targetId,
+          });
+        else
+          await sdk.threads.reorderPinned({
+            threadId: sourceId,
+            previousThreadId: targetId,
+            nextThreadId: rest[ti + 1]?.id ?? null,
+          });
+      });
+    }
+    const list = (
+      source.parentThreadId
+        ? source.parentThreadId === target.parentThreadId
+          ? (children.get(source.parentThreadId) ?? [])
+          : []
+        : (folderRows.get(paths.get(target.sectionId || "")?.id || "") ?? [])
+    ).map((t) => t.id);
+    if (!list.includes(targetId)) return;
+    const ids = list.filter((x) => x !== sourceId);
+    ids.splice(ids.indexOf(targetId) + (before ? 0 : 1), 0, sourceId);
+    ids.forEach((id, i) => save("order:" + id, String((i + 1) * 10)));
+  }
   function destination(id: string, target?: Thread, top = false) {
     const zone = target ? "thread:" + target.id : id;
-    if (target && (drag?.kind !== "thread" || !canNest(drag.id, target)))
-      return {};
+    const source = drag?.kind === "thread" ? byId.get(drag.id) : undefined;
+    const nestable = !!target && !!source && canNest(source.id, target);
+    const reorderable =
+      !!target && !!source && sameList(source, target) && source.id !== target.id;
+    if (target && !source) return {};
+    if (target && !nestable && !reorderable) return {};
     if (
       (!target && view === "recent") ||
       !drag ||
@@ -248,7 +297,17 @@ export function Sidebar({
       onDragOver: (e: DragEvent) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = "move";
-        highlight(zone);
+        if (target && reorderable && e.altKey) {
+          const rect = e.currentTarget?.getBoundingClientRect?.();
+          const before = rect
+            ? e.clientY - rect.top < rect.height / 2
+            : false;
+          setPos(zone + ":" + (before ? "before" : "after"));
+          highlight(null);
+        } else {
+          setPos(null);
+          highlight(zone);
+        }
       },
       onDragLeave: (e: DragEvent) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null))
@@ -256,12 +315,26 @@ export function Sidebar({
       },
       onDrop: (e: DragEvent) => {
         e.preventDefault();
+        const alt =
+          !!target && reorderable && e.altKey
+            ? (() => {
+                const el = e.currentTarget,
+                  rect = el?.getBoundingClientRect?.();
+                return rect
+                  ? e.clientY - rect.top < rect.height / 2
+                  : false;
+              })()
+            : null;
         clearDrag();
         if (
           e.dataTransfer.getData("application/x-bb-task-deck") !==
           drag.kind + ":" + drag.id
         )
           return;
+        if (alt !== null) {
+          reorder(drag.id, (target as Thread).id, alt);
+          return;
+        }
         run(async () => {
           if (drag.kind === "folder") place(drag.id, id);
           else {
@@ -280,7 +353,11 @@ export function Sidebar({
       style:
         over === zone
           ? { backgroundColor: accent + "28", outline: "1px solid " + accent }
-          : undefined,
+          : pos === zone + ":before"
+            ? { boxShadow: "inset 0 2px 0 " + accent }
+            : pos === zone + ":after"
+              ? { boxShadow: "inset 0 -2px 0 " + accent }
+              : undefined,
     };
   }
   const all = threads.filter((t) => !t.isArchived && !t.isHidden);
@@ -329,8 +406,7 @@ export function Sidebar({
       c.push(t);
       children.set(t.parentThreadId, c);
     }
-  function root(t: Thread) {
-    while (t.parentThreadId && byId.has(t.parentThreadId))
+  function root(t: Thread) {    while (t.parentThreadId && byId.has(t.parentThreadId))
       t = byId.get(t.parentThreadId)!;
     return t;
   }
@@ -436,12 +512,30 @@ export function Sidebar({
   pinned.forEach((t, i) =>
     pinNeighbors.set(t.id, { prev: pinned[i - 1], next: pinned[i + 1] }),
   );
+  const orderOf = (t: Thread) => {
+    const v = prefs["order:" + t.id];
+    return v === undefined ? null : Number(v);
+  };
+  const byManual: (a: Thread, b: Thread) => number = (a, b) => {
+    const oa = orderOf(a),
+      ob = orderOf(b);
+    if (oa !== null && ob !== null) return oa - ob;
+    if (oa !== null) return -1;
+    if (ob !== null) return 1;
+    return b.updatedAt - a.updatedAt;
+  };
+  for (const list of children.values())
+    list.sort(
+      (a, b) =>
+        Number(b.isPinned) - Number(a.isPinned) ||
+        (a.isPinned ? pinLess(a, b) : byManual(a, b)),
+    );
   const visible = all
     .filter((t) => !q || matching.has(t.id))
     .sort(
       (a, b) =>
         Number(b.isPinned) - Number(a.isPinned) ||
-        (a.isPinned ? pinLess(a, b) : b.updatedAt - a.updatedAt),
+        (a.isPinned ? pinLess(a, b) : byManual(a, b)),
     );
   const roots = visible.filter((t) => !byId.has(t.parentThreadId || ""));
   const folderRows = new Map<string, Thread[]>();
