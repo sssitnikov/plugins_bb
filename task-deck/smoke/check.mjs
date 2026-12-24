@@ -20,12 +20,23 @@ const sdk = {
   threads: {
     getPluginMetadata: async () => ({}),
     updatePluginMetadata: async (x) => (saved = x),
+    experimental_environments: {
+      list: async () => ({ environments: [] }),
+      attach: async () => ({ environments: [] }),
+      detach: async () => ({ environments: [] }),
+    },
     spawn: async (x) => {
       spawned = x;
       return { id: "thr_c" };
     },
     message: async () => ({ message: { text: "Test" } }),
     send: async (x) => (sent = x),
+  },
+  environments: {
+    list: async () => [],
+    experimental_create: async () => {
+      throw Error("not in smoke");
+    },
   },
 };
 globalThis.__bbPluginRuntime = {
@@ -142,6 +153,9 @@ await act(async () =>
   root.root.findByType("form").props.onSubmit({ preventDefault() {} }),
 );
 assert.equal(saved.set.task, "Task");
+await click("Папки");
+assert.ok(JSON.stringify(root.toJSON()).includes("Основная папка"));
+await click("Папки");
 await click("↳ Сабтред");
 await change("textarea", "hello");
 await change("select", "example/local");

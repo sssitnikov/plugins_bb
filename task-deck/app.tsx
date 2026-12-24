@@ -34,6 +34,7 @@ const modes = [
   "Сабтред",
   "Передать",
   "Обзор",
+  "Папки",
   "Лог",
 ] as const;
 type Mode = (typeof modes)[number];
@@ -74,6 +75,14 @@ function Bar({ threadId, projectId, environment }: Props) {
   const [models, setModels] = useState<
     { id: string; model: string; displayName: string }[]
   >([]);
+  type EnvRow = {
+    id: string;
+    name: string | null;
+    path: string | null;
+    branchName: string | null;
+  };
+  const [dirs, setDirs] = useState<EnvRow[]>([]),
+    [pool, setPool] = useState<EnvRow[]>([]);
   const picking = mode === "Тред" || mode === "Сабтред";
   const environmentId = environment?.id;
   useEffect(() => {
@@ -129,6 +138,103 @@ function Bar({ threadId, projectId, environment }: Props) {
     const id = setTimeout(() => setNotice(""), 2700);
     return () => clearTimeout(id);
   }, [notice]);
+  const dirsOpen = mode === "Папки";
+  useEffect(() => {
+    if (!dirsOpen) return;
+    let dead = false;
+    (async () => {
+      try {
+        const [links, envs] = await Promise.all([
+          sdk.threads.experimental_environments.list({ threadId }),
+          sdk.environments.list({ limit: 50 }),
+        ]);
+        if (dead) return;
+        const linked = new Set(links.environments.map((l) => l.environmentId)),
+          rows: EnvRow[] = envs
+            .filter((e) => e.status === "ready")
+            .map((e) => ({
+              id: e.id,
+              name: e.name,
+              path: e.path,
+              branchName: e.branchName,
+            })),
+          byId = new Map(rows.map((r) => [r.id, r]));
+        setDirs(
+          links.environments
+            .map((l) => byId.get(l.environmentId))
+            .filter((x): x is EnvRow => !!x),
+        );
+        setPool(
+          rows.filter(
+            (r) => r.id !== environmentId && !linked.has(r.id),
+          ),
+        );
+      } catch {
+        if (!dead) {
+          setDirs([]);
+          setPool([]);
+        }
+      }
+    })();
+    return () => {
+      dead = true;
+    };
+  }, [sdk, dirsOpen, threadId, environmentId]);
+  async function refreshDirs() {
+    const [links, envs] = await Promise.all([
+      sdk.threads.experimental_environments.list({ threadId }),
+      sdk.environments.list({ limit: 50 }),
+    ]);
+    const linked = new Set(links.environments.map((l) => l.environmentId)),
+      rows: EnvRow[] = envs
+        .filter((e) => e.status === "ready")
+        .map((e) => ({
+          id: e.id,
+          name: e.name,
+          path: e.path,
+          branchName: e.branchName,
+        })),
+      byId = new Map(rows.map((r) => [r.id, r]));
+    setDirs(
+      links.environments
+        .map((l) => byId.get(l.environmentId))
+        .filter((x): x is EnvRow => !!x),
+    );
+    setPool(rows.filter((r) => r.id !== environmentId && !linked.has(r.id)));
+  }
+  function attachDir(id: string) {
+    run(async () => {
+      await sdk.threads.experimental_environments.attach({
+        threadId,
+        environmentId: id,
+      });
+      await refreshDirs();
+    });
+  }
+  function detachDir(id: string) {
+    run(async () => {
+      await sdk.threads.experimental_environments.detach({
+        threadId,
+        environmentId: id,
+      });
+      await refreshDirs();
+    });
+  }
+  function newDir() {
+    run(async () => {
+      const env = await sdk.environments.experimental_create({
+        projectId,
+        hold: "thread",
+        threadId,
+        wait: true,
+      });
+      await sdk.threads.experimental_environments.attach({
+        threadId,
+        environmentId: env.id,
+      });
+      await refreshDirs();
+    });
+  }
   function open(m: Mode | null) {
     setMode(m);
     setEdit(label);
@@ -309,7 +415,9 @@ function Bar({ threadId, projectId, environment }: Props) {
                   ? "↗ Передать"
                   : m === "Лог"
                     ? "Лог"
-                    : "Обзор · " + children.length}
+                    : m === "Папки"
+                      ? "Папки"
+                      : "Обзор · " + children.length}
           </button>
         ))}
       </div>
@@ -328,6 +436,67 @@ function Bar({ threadId, projectId, environment }: Props) {
             </button>
           </div>
           {mode === "Лог" && <Log threadId={threadId} />}
+          {mode === "Папки" && (
+            <div className="flex flex-col gap-2">
+              <div className="text-muted-foreground">
+                Основная папка ·{" "}
+                {environment
+                  ? here?.environment?.name || environment.id
+                  : "проекта по умолчанию"}
+              </div>
+              {dirs.length ? (
+                dirs.map((d) => (
+                  <div
+                    key={d.id}
+                    className="flex min-w-0 items-center gap-2"
+                  >
+                    <span
+                      className="min-w-0 flex-1 truncate"
+                      title={d.path || d.id}
+                    >
+                      {d.name || d.path || d.id}
+                      {d.branchName ? " · " + d.branchName : ""}
+                    </span>
+                    <button
+                      className={btn}
+                      title="Отвязать папку"
+                      aria-label={"Отвязать " + (d.name || d.path || d.id)}
+                      disabled={busy}
+                      onClick={() => detachDir(d.id)}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <div className="text-muted-foreground">
+                  Дополнительных папок нет
+                </div>
+              )}
+              <button className={btn + " self-start"} disabled={busy} onClick={newDir}>
+                + Новая рабочая папка
+              </button>
+              {pool.length ? (
+                <>
+                  <div className="pt-1 text-muted-foreground">
+                    Прикрепить существующую:
+                  </div>
+                  {pool.map((p) => (
+                    <button
+                      key={p.id}
+                      className={btn + " justify-start text-left"}
+                      title={p.path || p.id}
+                      disabled={busy}
+                      onClick={() => attachDir(p.id)}
+                    >
+                      + {p.name || p.path || p.id}
+                      {p.branchName ? " · " + p.branchName : ""}
+                    </button>
+                  ))}
+                </>
+              ) : null}
+            </div>
+          )}
           {mode === "Задача" && (
             <form
               className="flex gap-2"
