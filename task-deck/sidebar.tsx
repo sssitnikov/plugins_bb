@@ -951,7 +951,7 @@ export function Sidebar({
                         gi === 0
                           ? ""
                           : g.depth
-                            ? "mt-1"
+                            ? "mt-0.5"
                             : "mt-5"
                       }
                       style={{ marginLeft: Math.min(6, g.depth) * 10 }}
