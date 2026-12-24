@@ -899,7 +899,7 @@ export function Sidebar({
             ? "Ничего не найдено"
             : view === "recent"
               ? visible.map((t) => row(t, 0, color(prefs, root(t).sectionId)))
-              : groups.map((g) => {
+              : groups.map((g, gi) => {
                   const key = "closed:" + view + ":" + g.id,
                     closed = !q && prefs[key] === "1",
                     folder = view === "folders" && !!g.id,
@@ -947,7 +947,13 @@ export function Sidebar({
                       }}
                       key={g.id}
                       data-folder={folder ? g.id : undefined}
-                      className="mt-2"
+                      className={
+                        gi === 0
+                          ? ""
+                          : g.depth
+                            ? "mt-1"
+                            : "mt-5"
+                      }
                       style={{ marginLeft: Math.min(6, g.depth) * 10 }}
                     >
                       <div
