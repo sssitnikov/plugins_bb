@@ -3,3 +3,4 @@ node_modules/
 bundled/
 .env*
 *.log
+dist/
