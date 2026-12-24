@@ -229,6 +229,7 @@ export function Sidebar({
               if (target) await reparent(item, target);
               else if (top && item.parentThreadId)
                 await reparent(item, null);
+              else if (item.parentThreadId) await branch(item, id || null);
               else await move(root(item), id || null);
               search("");
             }
@@ -346,6 +347,17 @@ export function Sidebar({
   }
   async function move(t: Thread, id: string | null) {
     for (const row of family(t))
+      if ((row.sectionId ?? null) !== id)
+        await sdk.threads.update({ threadId: row.id, sectionId: id });
+    reveal(id || "");
+  }
+  async function branch(item: Thread, id: string | null) {
+    await sdk.threads.update({
+      threadId: item.id,
+      parentThreadId: null,
+      sectionId: id,
+    });
+    for (const row of family(item).slice(1))
       if ((row.sectionId ?? null) !== id)
         await sdk.threads.update({ threadId: row.id, sectionId: id });
     reveal(id || "");
@@ -489,12 +501,15 @@ export function Sidebar({
       t.environment?.branchName,
       t.titleFallback || t.displayTitle,
     );
+    const branchRow = !!t.parentThreadId;
     const inline: PluginThreadActionsInlineItem[] = [
       {
         key: "task-deck-move-tree",
         group: "2_organize",
         action: {
-          label: "Переместить дерево в папку",
+          label: branchRow
+            ? "Переместить ветку в папку"
+            : "Переместить дерево в папку",
           icon: "Folder" as const,
           run: () => toggle("move:" + t.id),
         },
@@ -653,14 +668,20 @@ export function Sidebar({
         {panel === "move:" + t.id && (
           <div className="rounded-md border border-border p-2">
             <div className="mb-1 break-words text-muted-foreground">
-              Всё дерево · {main.displayTitle} ({family(main).length})
+              {branchRow
+                ? "Ветка · " + t.displayTitle + " (" + family(t).length + ")"
+                : "Всё дерево · " + main.displayTitle + " (" + family(main).length + ")"}
             </div>
             {[...folders, { id: "", path: "Без папки" }].map((s) => (
               <button
                 key={s.id}
                 title={s.path}
                 className="block w-full truncate rounded px-1 py-1 text-left hover:bg-muted"
-                onClick={() => run(() => move(main, s.id || null))}
+                onClick={() =>
+                  run(() =>
+                    branchRow ? branch(t, s.id || null) : move(main, s.id || null),
+                  )
+                }
               >
                 {(main.sectionId || "") === s.id ? "✓ " : ""}
                 {s.path}

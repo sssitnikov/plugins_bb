@@ -14,6 +14,7 @@ const threads = ["a", "b", "c"].map((id, i) => ({
   id,
   projectId: "p",
   parentThreadId: [null, "a", "b"][i],
+  sectionId: null,
   displayTitle: id,
   indicator: "none",
   providerId: "codex",
@@ -23,6 +24,7 @@ threads.push({
   id: "d",
   projectId: "p",
   parentThreadId: null,
+  sectionId: null,
   displayTitle: "d",
   indicator: "none",
   providerId: "codex",
@@ -218,16 +220,24 @@ for (const title of [
 }
 assert.equal(handle("folder2").props.title, "QA / Android / Regression");
 await drag(handle("folder"), "folder2", false);
-await drag(root.root.findByProps({ "data-sidebar-thread-id": "b" }), "folder2");
+await drag(root.root.findByProps({ "data-sidebar-thread-id": "c" }), "folder2");
+assert.deepEqual(
+  threads.map((t) => t.sectionId),
+  ["folder", "folder", "folder2", null],
+);
+assert.deepEqual(
+  threads.map((t) => t.parentThreadId),
+  [null, "a", null, null],
+);
 await drag(root.root.findByProps({ "data-sidebar-thread-id": "d" }), "folder2");
 assert.deepEqual(
   threads.map((t) => t.sectionId),
-  ["folder2", "folder2", "folder2", "folder2"],
+  ["folder", "folder", "folder2", "folder2"],
 );
 await act(async () => handle("folder").props.onClick());
 assert.equal(root.root.findAllByType("a").length, 0);
 await change({ type: "search" }, "regression");
-assert.equal(root.root.findAllByType("a").length, 4);
+assert.equal(root.root.findAllByType("a").length, 2);
 await change({ type: "search" }, "");
 await act(async () => handle("folder").props.onClick());
 await drag(handle("folder1"), "");
@@ -237,7 +247,7 @@ assert.equal(handle("folder2").props.title, "QA / Android / Regression");
 await drag(root.root.findByProps({ "data-sidebar-thread-id": "a" }), "");
 assert.deepEqual(
   threads.map((t) => t.sectionId),
-  [null, null, null, "folder2"],
+  [null, null, "folder2", "folder2"],
 );
 const pinMenu = (id, key) =>
   act(async () =>
@@ -271,6 +281,7 @@ const detach = (id) =>
       .find((x) => x.key === "task-deck-detach")
       .action.run(),
   );
+await nest("c", "b");
 const before = updates.length;
 await nest("a", "c", false);
 await nest("b", "b", false);
