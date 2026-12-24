@@ -873,7 +873,7 @@ export function Sidebar({
       <input
         type="search"
         aria-label="Поиск тредов"
-        className={field}
+        className={field + " mb-2"}
         placeholder="Поиск по тредам"
         value={query}
         onChange={(e) => search(e.target.value)}
