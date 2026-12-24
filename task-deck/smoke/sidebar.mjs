@@ -83,6 +83,7 @@ globalThis.__bbPluginRuntime = {
       ],
     }),
     experimental_ThreadRowMetadata: "test-row-metadata",
+    experimental_icons: { register: () => {} },
     experimental_useSidebarThreads: () => ({
       threads,
       sections,
@@ -109,6 +110,7 @@ plugin.default({
     messageAction: () => {},
     experimental_threadRowMetadata: () => {},
   },
+  experimental_icons: { register: () => {} },
 });
 await act(async () => {
   root = create(
@@ -150,8 +152,8 @@ assert.equal(
 );
 assert.equal(
   root.root.findAllByType("test-agent-icon").length,
-  2,
-  "agent icon once per run of same-agent rows",
+  4,
+  "agent icon on every row",
 );
 assert.ok(JSON.stringify(root.toJSON()).includes("Codex"));
 await click("Действия треда");
@@ -177,6 +179,10 @@ assert.equal(
   true,
 );
 await click("Название и цвет папки");
+assert.ok(
+  iconNames.includes("Apple") && iconNames.includes("Android"),
+  "domain icons present in the folder palette",
+);
 await click("#ec4899");
 assert.equal(JSON.parse(stored)["color:folder"], "#ec4899");
 await act(async () =>

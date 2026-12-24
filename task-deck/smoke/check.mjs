@@ -43,6 +43,7 @@ globalThis.__bbPluginRuntime = {
     experimental_Icon: () => null,
     experimental_ThreadStatusGlyph: () => null,
     experimental_ProviderIcon: "test-agent-icon",
+    experimental_icons: { register: () => {} },
     experimental_useProviders: () => ({
       status: "ready",
       providers: [{ id: "codex", displayName: "Codex" }],
@@ -58,6 +59,7 @@ plugin.default({
     messageAction: (r) => (action = r),
     experimental_threadRowMetadata: (r) => (meta = r),
   },
+  experimental_icons: { register: () => {} },
   contentScripts: { register: () => {} },
 });
 await act(async () => {

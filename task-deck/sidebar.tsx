@@ -53,9 +53,8 @@ const folderIcons = [
   "GitBranch",
   "Code",
   "Smartphone",
-  "TabletSmartphone",
   "Apple",
-  "MonitorSmartphone",
+  "Android",
   "FlaskConical",
   "TestTube",
   "Wrench",
@@ -485,28 +484,6 @@ export function Sidebar({
             depth: f.ancestors.length,
             rows: folderRows.get(f.id) ?? [],
           }));
-  // Draw the agent icon only when it differs from the row rendered above.
-  const showAgent = new Map<string, boolean>();
-  {
-    const nestOf = (t: Thread) =>
-      view !== "recent"
-        ? (children.get(t.id) || []).filter((x) => !q || matching.has(x.id))
-        : [];
-    const order: string[] = [];
-    const walk = (t: Thread) => {
-      order.push(t.id);
-      if (!(!q && prefs["tree:" + t.id] === "1"))
-        for (const x of nestOf(t)) walk(x);
-    };
-    if (view === "recent") for (const t of visible) walk(t);
-    else for (const g of groups) for (const t of g.rows) walk(t);
-    let prev: string | undefined;
-    for (const id of order) {
-      const pid = byId.get(id)?.providerId;
-      showAgent.set(id, pid !== prev);
-      prev = pid;
-    }
-  }
   function editor(id: string, parent = "") {
     return (
       <form
@@ -690,13 +667,11 @@ export function Sidebar({
               }}
             >
               <div className="flex min-w-0 items-center gap-1.5">
-                {showAgent.get(t.id) && (
-                  <AgentMark
-                    providers={providers}
-                    providerId={t.providerId}
-                    className="size-3.5 shrink-0"
-                  />
-                )}
+                <AgentMark
+                  providers={providers}
+                  providerId={t.providerId}
+                  className="size-3.5 shrink-0"
+                />
                 <div
                   className={
                     "truncate " + (t.isUnread || selected ? "font-semibold" : "")

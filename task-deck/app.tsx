@@ -12,6 +12,7 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { taskTarget, parseLink, reference, forward } from "./logic";
 import { AgentMark, agentName } from "./agent";
+import { customIcons } from "./icons";
 import { Sidebar, useAccent, useTrackerBase } from "./sidebar";
 import { Log } from "./log";
 const transfer = new EventTarget();
@@ -561,6 +562,8 @@ function pair(link: string): [string, number] {
   return [threadId, seq];
 }
 export default definePluginApp((app) => {
+  for (const [name, component] of Object.entries(customIcons))
+    app.experimental_icons.register({ name, component });
   app.slots.experimental_threadList({
     id: "folders",
     title: "Task Deck · Папки",
