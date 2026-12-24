@@ -609,7 +609,7 @@ export function Sidebar({
     }
     const { style: dropStyle, ...dropHandlers } = destination(t.id, t);
     return (
-      <div key={t.id} className={depth ? "mt-0.5" : "mt-1"}>
+      <div key={t.id} className={depth ? "" : "mt-0.5"}>
         <Context thread={t} inline={inline}>
           <div
             {...dropHandlers}
