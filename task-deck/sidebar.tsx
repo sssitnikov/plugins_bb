@@ -1,5 +1,6 @@
 import { taskTarget } from "./logic";
 import { trackerBase } from "./tracker";
+import { AgentMark, agentName } from "./agent";
 import { canPlace, folderTree } from "./folders";
 import {
   type DragEvent,
@@ -14,6 +15,9 @@ import {
   experimental_ThreadActionsMenu as Menu,
   experimental_ThreadActionsContextMenu as Context,
   experimental_ThreadStatusGlyph as Glyph,
+  experimental_ProviderIcon as ProviderIcon,
+  experimental_ThreadRowMetadata as RowMetadata,
+  experimental_useProviders as useProviders,
   useSdk,
   UrlLink,
   useBbNavigate,
@@ -150,6 +154,7 @@ export function Sidebar({
     sdk = useSdk(),
     nav = useBbNavigate(),
     prefs = usePrefs();
+  const { providers } = useProviders();
   const [panel, show] = useState(""),
     [query, search] = useState(""),
     [name, rename] = useState(""),
@@ -642,11 +647,13 @@ export function Sidebar({
               </div>
               {prefs.compact !== "1" && (
                 <div className="truncate text-[10px] text-muted-foreground">
-                  {projectNames.get(t.projectId)} · {t.providerId}
+                  {agentName(providers, t.providerId)} ·{" "}
+                  {projectNames.get(t.projectId)}
                   {t.hasPendingInteraction ? " · Нужен ответ" : ""}
                 </div>
               )}
             </a>
+            <RowMetadata thread={t} />
             {dropStyle && (
               <span className="shrink-0 px-1 text-[10px] font-medium">
                 ↳ Сабтред

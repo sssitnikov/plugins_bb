@@ -40,15 +40,25 @@ globalThis.__bbPluginRuntime = {
       threads,
       projects: [{ name: "Test", id: "proj_x" }],
     }),
+    experimental_Icon: () => null,
+    experimental_ThreadStatusGlyph: () => null,
+    experimental_ProviderIcon: "test-agent-icon",
+    experimental_useProviders: () => ({
+      status: "ready",
+      providers: [{ id: "codex", displayName: "Codex" }],
+    }),
   },
 };
 const plugin = await import("../dist/app.js");
+let meta;
 plugin.default({
   slots: {
     experimental_threadList: () => {},
     experimental_threadHeaderRow: (r) => (row = r),
     messageAction: (r) => (action = r),
+    experimental_threadRowMetadata: (r) => (meta = r),
   },
+  contentScripts: { register: () => {} },
 });
 await act(async () => {
   root = create(
@@ -59,6 +69,12 @@ await act(async () => {
     }),
   );
 });
+assert.equal(
+  root.root.findAllByType("test-agent-icon").length,
+  1,
+  "agent icon in the header bar",
+);
+assert.ok(meta?.id === "agent" && !!meta.component, "row metadata registered");
 const click = (s) =>
   act(async () => {
     const b = root.root

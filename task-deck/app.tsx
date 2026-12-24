@@ -4,15 +4,29 @@ import {
   UrlLink,
   experimental_useSidebarThreads as useList,
   experimental_copyToClipboard as copy,
+  experimental_useProviders as useProviders,
   useBbNavigate,
   useSdk,
   type ExperimentalThreadHeaderRowProps as Props,
   type PluginSidebarThread as Thread,
 } from "@get-bb/plugin-sdk/app";
 import { taskTarget, parseLink, reference, forward } from "./logic";
+import { AgentMark, agentName } from "./agent";
 import { Sidebar, useAccent, useTrackerBase } from "./sidebar";
 import { Log } from "./log";
 const transfer = new EventTarget();
+
+function AgentBadge({ thread }: { thread: Thread }) {
+  const { providers } = useProviders();
+  return (
+    <AgentMark
+      providers={providers}
+      providerId={thread.providerId}
+      className="size-3.5"
+    />
+  );
+}
+
 const modes = [
   "Задача",
   "Тред",
@@ -35,6 +49,7 @@ function Bar({ threadId, projectId, environment }: Props) {
   const { threads, projects } = useList(),
     sdk = useSdk(),
     nav = useBbNavigate();
+  const { providers } = useProviders();
   const list = threads.filter((t) => !t.isArchived && !t.isHidden);
   const here = list.find((t) => t.id === threadId);
   const accent = useAccent(here?.sectionId);
@@ -265,10 +280,18 @@ function Bar({ threadId, projectId, environment }: Props) {
           </UrlLink>
         )}
         <span
-          className="mr-auto truncate text-muted-foreground"
+          className="mr-auto flex min-w-0 items-center gap-1 truncate text-muted-foreground"
           title={branch || ""}
         >
-          {state(here)} · {here?.providerId}
+          {state(here)}
+          {here && (
+            <>
+              · <AgentMark providers={providers} providerId={here.providerId} className="size-3.5" />
+              <span className="truncate">
+                {agentName(providers, here.providerId)}
+              </span>
+            </>
+          )}
         </span>
         {modes.slice(1).map((m) => (
           <button
@@ -567,5 +590,10 @@ export default definePluginApp((app) => {
             },
           }
         : null,
+  });
+  app.slots.experimental_threadRowMetadata({
+    id: "agent",
+    order: 10,
+    component: AgentBadge,
   });
 });

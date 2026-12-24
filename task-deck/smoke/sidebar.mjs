@@ -72,6 +72,12 @@ globalThis.__bbPluginRuntime = {
     definePluginApp: (f) => f,
     useSdk: () => sdk,
     useBbNavigate: () => ({ toCompose: (x) => (compose = x) }),
+    experimental_ProviderIcon: "test-agent-icon",
+    experimental_useProviders: () => ({
+      status: "ready",
+      providers: [{ id: "codex", displayName: "Codex" }],
+    }),
+    experimental_ThreadRowMetadata: "test-row-metadata",
     experimental_useSidebarThreads: () => ({
       threads,
       sections,
@@ -93,6 +99,7 @@ plugin.default({
     experimental_threadList: (r) => (slot = r),
     experimental_threadHeaderRow: () => {},
     messageAction: () => {},
+    experimental_threadRowMetadata: () => {},
   },
 });
 await act(async () => {
@@ -133,6 +140,11 @@ assert.equal(
   root.root.findByType("test-link").props.href,
   "https://jira.example.org/browse/QA-42",
 );
+assert.ok(
+  root.root.findAllByType("test-row-metadata").length >= 4,
+  "row metadata line on every row",
+);
+assert.ok(JSON.stringify(root.toJSON()).includes("Codex"));
 await click("Действия треда");
 assert.ok(root.root.findAllByProps({ title: "Без папки" }).length >= 2);
 await click("Новая папка");
