@@ -8,7 +8,8 @@ Object.defineProperty(globalThis, "localStorage", {
   value: { getItem: () => stored, setItem: (k, v) => (stored = v) },
 });
 const sections = [],
-  updates = [];
+  updates = [],
+  pins = [];
 const threads = ["a", "b", "c"].map((id, i) => ({
   id,
   projectId: "p",
@@ -16,12 +17,38 @@ const threads = ["a", "b", "c"].map((id, i) => ({
   displayTitle: id,
   indicator: "none",
   providerId: "codex",
+  ...(id === "a" ? { isPinned: true, pinSortKey: "2", pinnedAt: 2 } : {}),
 }));
+threads.push({
+  id: "d",
+  projectId: "p",
+  parentThreadId: null,
+  displayTitle: "d",
+  indicator: "none",
+  providerId: "codex",
+  isPinned: true,
+  pinSortKey: "1",
+  pinnedAt: 1,
+});
+const menus = new Map();
 const sdk = {
   threads: {
+    experimental_listPluginMetadata: async () => ({
+      threads: [
+        {
+          threadId: "a",
+          metadata: { task: "https://jira.example.org/browse/QA-42" },
+        },
+      ],
+    }),
     update: async (x) => {
       updates.push(x);
-      threads.find((t) => t.id === x.threadId).sectionId = x.sectionId;
+      const t = threads.find((t) => t.id === x.threadId);
+      if ("sectionId" in x) t.sectionId = x.sectionId;
+      if ("parentThreadId" in x) t.parentThreadId = x.parentThreadId;
+    },
+    reorderPinned: async (x) => {
+      pins.push(x);
     },
   },
   threadSections: {
@@ -39,6 +66,7 @@ globalThis.__bbPluginRuntime = {
   react,
   jsxRuntime,
   pluginSdkApp: {
+    UrlLink: "test-link",
     definePluginApp: (f) => f,
     useSdk: () => sdk,
     useBbNavigate: () => ({ toCompose: (x) => (compose = x) }),
@@ -48,8 +76,10 @@ globalThis.__bbPluginRuntime = {
       projects: [{ name: "Test", id: "p" }],
       status: "ready",
     }),
-    experimental_ThreadActionsMenu: (p) =>
-      p.trigger({ onClick: p.inline[0].action.run }),
+    experimental_ThreadActionsMenu: (p) => {
+      menus.set(p.thread.id, p.inline);
+      return p.trigger({ onClick: p.inline[0].action.run });
+    },
     experimental_ThreadActionsContextMenu: (p) => p.children,
     experimental_Icon: () => null,
     experimental_ThreadStatusGlyph: () => null,
@@ -90,12 +120,16 @@ assert.equal(
   root.root.findAllByProps({ title: "Переместить дерево в папку" }).length,
   0,
 );
-assert.equal(root.root.findAllByProps({ title: "Действия треда" }).length, 3);
+assert.equal(root.root.findAllByProps({ title: "Действия треда" }).length, 4);
 assert.equal(
   root.root
     .findByProps({ "aria-label": "Действия треда · a" })
     .findAllByType("circle").length,
   3,
+);
+assert.equal(
+  root.root.findByType("test-link").props.href,
+  "https://jira.example.org/browse/QA-42",
 );
 await click("Действия треда");
 assert.ok(root.root.findAllByProps({ title: "Без папки" }).length >= 2);
@@ -109,13 +143,28 @@ assert.deepEqual(
   updates.map((t) => t.threadId),
   ["a", "b", "c"],
 );
+assert.equal(root.root.findAllByProps({ title: "Новая подпапка" }).length, 0);
+assert.equal(
+  root.root.findAllByProps({ title: "Название и цвет папки" }).length,
+  0,
+);
+await click("Действия папки");
+assert.equal(
+  root.root.findByProps({ title: "Действия папки" }).props["aria-expanded"],
+  true,
+);
 await click("Название и цвет папки");
 await click("#ec4899");
 assert.equal(JSON.parse(stored)["color:folder"], "#ec4899");
+await click("Действия папки");
 await click("Новый тред · Test");
+assert.equal(root.root.findAllByProps({ title: "Новая подпапка" }).length, 0);
 assert.equal(compose.placement.sectionId, "folder");
 const folder = (id) => root.root.findByProps({ "data-folder": id });
 async function sub(id, name) {
+  await act(async () =>
+    folder(id).findByProps({ title: "Действия папки" }).props.onClick(),
+  );
   await act(async () =>
     folder(id).findByProps({ title: "Новая подпапка" }).props.onClick(),
   );
@@ -138,16 +187,20 @@ async function drag(source, target, allowed = true) {
     },
   };
   await act(async () => source.props.onDragStart(event));
-  const zone = target
-    ? handle(target).parent
-    : root.root.findByProps({ "data-drop-root": "" });
+  const zone =
+    typeof target === "function"
+      ? target()
+      : target
+        ? handle(target).parent
+        : root.root.findByProps({ "data-drop-root": "" });
   if (allowed) {
     await act(async () => zone.props.onDragOver(event));
     await act(async () => zone.props.onDrop(event));
-  } else {
-    assert.equal(zone.props.onDrop, undefined);
-    await act(async () => source.props.onDragEnd());
+    return zone;
   }
+  assert.equal(zone.props.onDrop, undefined);
+  await act(async () => source.props.onDragEnd());
+  return undefined;
 }
 await sub("folder", "Android");
 await sub("folder1", "Regression");
@@ -166,14 +219,15 @@ for (const title of [
 assert.equal(handle("folder2").props.title, "QA / Android / Regression");
 await drag(handle("folder"), "folder2", false);
 await drag(root.root.findByProps({ "data-sidebar-thread-id": "b" }), "folder2");
+await drag(root.root.findByProps({ "data-sidebar-thread-id": "d" }), "folder2");
 assert.deepEqual(
   threads.map((t) => t.sectionId),
-  ["folder2", "folder2", "folder2"],
+  ["folder2", "folder2", "folder2", "folder2"],
 );
 await act(async () => handle("folder").props.onClick());
 assert.equal(root.root.findAllByType("a").length, 0);
 await change({ type: "search" }, "regression");
-assert.equal(root.root.findAllByType("a").length, 3);
+assert.equal(root.root.findAllByType("a").length, 4);
 await change({ type: "search" }, "");
 await act(async () => handle("folder").props.onClick());
 await drag(handle("folder1"), "");
@@ -181,11 +235,92 @@ assert.equal(handle("folder2").props.title, "Android / Regression");
 await drag(handle("folder1"), "folder");
 assert.equal(handle("folder2").props.title, "QA / Android / Regression");
 await drag(root.root.findByProps({ "data-sidebar-thread-id": "a" }), "");
-assert.ok(threads.every((t) => t.sectionId === null));
+assert.deepEqual(
+  threads.map((t) => t.sectionId),
+  [null, null, null, "folder2"],
+);
+const pinMenu = (id, key) =>
+  act(async () =>
+    menus
+      .get(id)
+      .find((x) => x.key === key)
+      .action.run(),
+  );
+await pinMenu("a", "task-deck-pin-up");
+assert.deepEqual(pins.at(-1), {
+  threadId: "a",
+  previousThreadId: null,
+  nextThreadId: "d",
+});
+await pinMenu("d", "task-deck-pin-down");
+assert.deepEqual(pins.at(-1), {
+  threadId: "d",
+  previousThreadId: "a",
+  nextThreadId: null,
+});
+assert.ok(!menus.get("d").some((x) => x.key === "task-deck-pin-up"));
+assert.ok(!menus.get("a").some((x) => x.key === "task-deck-pin-down"));
+assert.ok(!menus.get("b").some((x) => x.key.startsWith("task-deck-pin")));
+const thread = (id) => root.root.findByProps({ "data-sidebar-thread-id": id });
+const nest = (from, to, allowed = true) =>
+  drag(thread(from), () => thread(to).parent, allowed);
+const detach = (id) =>
+  act(async () =>
+    menus
+      .get(id)
+      .find((x) => x.key === "task-deck-detach")
+      .action.run(),
+  );
+const before = updates.length;
+await nest("a", "c", false);
+await nest("b", "b", false);
+await nest("b", "a", false);
+assert.equal(updates.length, before);
+await detach("b");
+assert.deepEqual(
+  threads.map((t) => t.parentThreadId),
+  [null, null, "b", null],
+);
+await drag(thread("a"), "folder2");
+await nest("b", "a");
+assert.deepEqual(updates.at(-1), {
+  threadId: "b",
+  parentThreadId: "a",
+  sectionId: "folder2",
+});
+assert.deepEqual(
+  threads.map((t) => t.parentThreadId),
+  [null, "a", "b", null],
+);
+await nest("c", "a");
+assert.equal(threads[2].parentThreadId, "a");
+await nest("c", "b");
+assert.equal(threads[2].parentThreadId, "b");
+const zone = { children: "" };
+{
+  const data = new Map();
+  const event = {
+    preventDefault() {},
+    dataTransfer: {
+      setData: (k, v) => data.set(k, v),
+      getData: (k) => data.get(k),
+    },
+  };
+  await act(async () => thread("c").props.onDragStart(event));
+  const drop = root.root.findByProps({ "data-drop-root": "" });
+  zone.children = drop.props.children;
+  await act(async () => drop.props.onDragOver(event));
+  await act(async () => drop.props.onDrop(event));
+}
+assert.equal(zone.children, "Сделать самостоятельным");
+assert.deepEqual(
+  threads.map((t) => t.parentThreadId),
+  [null, "a", null, null],
+);
 await click("Сабтреды");
-assert.equal(root.root.findAllByType("a").length, 1);
+assert.equal(root.root.findAllByType("a").length, 3);
 await click("Organize ⌄");
 await click("Недавние");
-assert.equal(root.root.findAllByType("a").length, 3);
+assert.equal(root.root.findAllByType("a").length, 4);
 await act(async () => root.unmount());
 console.log("Sidebar OK");

@@ -12,7 +12,11 @@ const threads = ["thr_a", "thr_b"].map((id) => ({
   providerId: "codex",
 }));
 const sdk = {
-  providers: { models: async () => ({models:[{id:"local",model:"example/local",displayName:"Local"}]}) },
+  providers: {
+    models: async () => ({
+      models: [{ id: "local", model: "example/local", displayName: "Local" }],
+    }),
+  },
   threads: {
     getPluginMetadata: async () => ({}),
     updatePluginMetadata: async (x) => (saved = x),
@@ -28,6 +32,7 @@ globalThis.__bbPluginRuntime = {
   react,
   jsxRuntime,
   pluginSdkApp: {
+    UrlLink: "test-link",
     definePluginApp: (f) => f,
     useSdk: () => sdk,
     useBbNavigate: () => ({ toThread: (id) => (opened = id) }),
@@ -104,6 +109,15 @@ await act(async () =>
 );
 assert.equal(root.root.findAllByType("details").length, 1);
 await click("Лог");
+await click("◆");
+await change("input", "https://jira.example.org/browse/QA-321?source=test");
+await act(async () =>
+  root.root.findByType("form").props.onSubmit({ preventDefault() {} }),
+);
+assert.equal(
+  root.root.findByType("test-link").props.href,
+  "https://jira.example.org/browse/QA-321",
+);
 await click("◆");
 await change("input", "Task");
 await act(async () =>

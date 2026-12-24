@@ -1,7 +1,10 @@
+import { taskTarget } from "./logic";
+import { trackerBase } from "./tracker";
 import { canPlace, folderTree } from "./folders";
 import {
   type DragEvent,
   useState,
+  useEffect,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -12,7 +15,9 @@ import {
   experimental_ThreadActionsContextMenu as Context,
   experimental_ThreadStatusGlyph as Glyph,
   useSdk,
+  UrlLink,
   useBbNavigate,
+  type PluginThreadActionsInlineItem,
   type PluginThreadListProps,
   type PluginSidebarThread as Thread,
 } from "@get-bb/plugin-sdk/app";
@@ -65,10 +70,27 @@ function color(p: Record<string, string>, id?: string | null) {
 export function useAccent(id?: string | null) {
   return color(usePrefs(), id);
 }
+const actionStyle =
+  "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted focus-visible:bg-muted";
 const small =
   "inline-flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-muted hover:text-foreground";
 const field =
   "min-w-0 w-full rounded-md border border-border bg-background px-2 py-1.5 text-xs";
+function MoreDots() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="currentColor"
+    >
+      <circle cx="3" cy="8" r="1.35" />
+      <circle cx="8" cy="8" r="1.35" />
+      <circle cx="13" cy="8" r="1.35" />
+    </svg>
+  );
+}
 function Colors({
   value,
   change,
@@ -157,9 +179,9 @@ export function Sidebar({
   }
   function draggable(kind: "thread" | "folder", id: string) {
     return {
-      draggable: view === "folders" && !busy,
+      draggable: view !== "recent" && !busy,
       onDragStart: (e: DragEvent) => {
-        if (view !== "folders" || busy) {
+        if (view === "recent" || busy) {
           e.preventDefault();
           return;
         }
@@ -170,9 +192,12 @@ export function Sidebar({
       onDragEnd: clearDrag,
     };
   }
-  function destination(id: string) {
+  function destination(id: string, target?: Thread, top = false) {
+    const zone = target ? "thread:" + target.id : id;
+    if (target && (drag?.kind !== "thread" || !canNest(drag.id, target)))
+      return {};
     if (
-      view !== "folders" ||
+      (!target && view === "recent") ||
       !drag ||
       busy ||
       (drag.kind === "folder" && !canPlace(folders, drag.id, id))
@@ -182,7 +207,7 @@ export function Sidebar({
       onDragOver: (e: DragEvent) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = "move";
-        highlight(id);
+        highlight(zone);
       },
       onDragLeave: (e: DragEvent) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null))
@@ -201,19 +226,57 @@ export function Sidebar({
           else {
             const item = byId.get(drag.id);
             if (item) {
-              await move(root(item), id || null);
+              if (target) await reparent(item, target);
+              else if (top && item.parentThreadId)
+                await reparent(item, null);
+              else await move(root(item), id || null);
               search("");
             }
           }
         });
       },
       style:
-        over === id
+        over === zone
           ? { backgroundColor: accent + "28", outline: "1px solid " + accent }
           : undefined,
     };
   }
   const all = threads.filter((t) => !t.isArchived && !t.isHidden);
+  const ids = JSON.stringify(all.map((t) => t.id).sort());
+  const [labels, setLabels] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const controller = new AbortController();
+    const edits: Record<string, string> = {};
+    function changed(event: Event) {
+      const { threadId, task } = (event as CustomEvent).detail;
+      edits[threadId] = task;
+      setLabels((prev) => ({ ...prev, [threadId]: task }));
+    }
+    globalThis.addEventListener?.("task-deck:task", changed);
+    async function load() {
+      const list: string[] = JSON.parse(ids);
+      const found: Record<string, string> = {};
+      for (let start = 0; start < list.length; start += 200) {
+        const batch = await sdk.threads.experimental_listPluginMetadata({
+          threadIds: list.slice(start, start + 200),
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        for (const { threadId, metadata } of batch.threads)
+          if (typeof metadata.task === "string")
+            found[threadId] = metadata.task;
+      }
+      setLabels({ ...found, ...edits });
+    }
+    load().catch(() => {
+      if (!controller.signal.aborted)
+        fail("Не удалось загрузить подписи задач");
+    });
+    return () => {
+      controller.abort();
+      globalThis.removeEventListener?.("task-deck:task", changed);
+    };
+  }, [ids, sdk]);
   const byId = new Map(all.map((t) => [t.id, t]));
   const current = byId.get(activeThreadId || "");
   const projectNames = new Map(projects.map((p) => [p.id, p.name]));
@@ -231,6 +294,34 @@ export function Sidebar({
   }
   function family(t: Thread): Thread[] {
     return [t, ...(children.get(t.id) || []).flatMap(family)];
+  }
+  function canNest(sourceId: string, target: Thread) {
+    const source = byId.get(sourceId);
+    if (!source || source.parentThreadId === target.id) return false;
+    let node: Thread | undefined = target;
+    while (node) {
+      if (node.id === sourceId) return false;
+      node = byId.get(node.parentThreadId || "");
+    }
+    return true;
+  }
+  async function reparent(item: Thread, target: Thread | null) {
+    if (target && !canNest(item.id, target)) return;
+    const group = root(target ?? item);
+    const sectionId = group.sectionId ?? null;
+    await sdk.threads.update({
+      threadId: item.id,
+      parentThreadId: target?.id ?? null,
+      sectionId,
+    });
+    reveal(sectionId ?? "");
+    save("closed:projects:" + group.projectId, "");
+    let ancestor: Thread | undefined = target ?? undefined;
+    while (ancestor) {
+      save("tree:" + ancestor.id, "");
+      ancestor = byId.get(ancestor.parentThreadId || "");
+    }
+    search("");
   }
   function toggle(key: string) {
     show(panel === key ? "" : key);
@@ -266,6 +357,7 @@ export function Sidebar({
       if (
         [
           t.displayTitle,
+          labels[t.id],
           t.environment?.branchName,
           projectNames.get(t.projectId),
           t.providerId,
@@ -281,11 +373,22 @@ export function Sidebar({
           n = byId.get(n.parentThreadId || "");
         }
       }
+  function pinLess(a: Thread, b: Thread) {
+    const ka = a.pinSortKey ?? "\uffff" + String(a.pinnedAt ?? 0),
+      kb = b.pinSortKey ?? "\uffff" + String(b.pinnedAt ?? 0);
+    return ka < kb ? -1 : ka > kb ? 1 : (a.pinnedAt ?? 0) - (b.pinnedAt ?? 0);
+  }
+  const pinned = all.filter((t) => t.isPinned).sort(pinLess);
+  const pinNeighbors = new Map<string, { prev?: Thread; next?: Thread }>();
+  pinned.forEach((t, i) =>
+    pinNeighbors.set(t.id, { prev: pinned[i - 1], next: pinned[i + 1] }),
+  );
   const visible = all
     .filter((t) => !q || matching.has(t.id))
     .sort(
       (a, b) =>
-        Number(b.isPinned) - Number(a.isPinned) || b.updatedAt - a.updatedAt,
+        Number(b.isPinned) - Number(a.isPinned) ||
+        (a.isPinned ? pinLess(a, b) : b.updatedAt - a.updatedAt),
     );
   const roots = visible.filter((t) => !byId.has(t.parentThreadId || ""));
   const folderRows = new Map<string, Thread[]>();
@@ -296,8 +399,7 @@ export function Sidebar({
     const rows = folderRows.get(id) ?? [];
     rows.push(t);
     folderRows.set(id, rows);
-    for (const key of [...(f?.ancestors ?? []), id])
-      matchingFolders.add(key);
+    for (const key of [...(f?.ancestors ?? []), id]) matchingFolders.add(key);
   }
   const parents = new Set(folders.map((f) => f.parent));
   const hits = new Set<string>();
@@ -380,7 +482,14 @@ export function Sidebar({
     const closed = !q && prefs["tree:" + t.id] === "1",
       selected = activeThreadId === t.id;
     const main = root(t);
-    const inline = [
+    const ticket = taskTarget(
+      labels[t.id] || "",
+      trackerBase,
+      t.title,
+      t.environment?.branchName,
+      t.titleFallback || t.displayTitle,
+    );
+    const inline: PluginThreadActionsInlineItem[] = [
       {
         key: "task-deck-move-tree",
         group: "2_organize",
@@ -391,15 +500,69 @@ export function Sidebar({
         },
       },
     ];
+    if (t.parentThreadId)
+      inline.push({
+        key: "task-deck-detach",
+        group: "2_organize",
+        action: {
+          label: "Сделать самостоятельным",
+          icon: "ArrowUp",
+          run: () => run(() => reparent(t, null)),
+        },
+      });
+    const pin = pinNeighbors.get(t.id);
+    if (t.isPinned && pin?.prev) {
+      const above = pin.prev,
+        top = pinNeighbors.get(above.id)?.prev ?? null;
+      inline.push({
+        key: "task-deck-pin-up",
+        group: "2_organize",
+        action: {
+          label: "Выше в закреплённых",
+          icon: "ChevronUp" as const,
+          run: () =>
+            run(async () => {
+              await sdk.threads.reorderPinned({
+                threadId: t.id,
+                previousThreadId: top?.id ?? null,
+                nextThreadId: above.id,
+              });
+            }),
+        },
+      });
+    }
+    if (t.isPinned && pin?.next) {
+      const below = pin.next,
+        bottom = pinNeighbors.get(below.id)?.next ?? null;
+      inline.push({
+        key: "task-deck-pin-down",
+        group: "2_organize",
+        action: {
+          label: "Ниже в закреплённых",
+          icon: "ChevronDown" as const,
+          run: () =>
+            run(async () => {
+              await sdk.threads.reorderPinned({
+                threadId: t.id,
+                previousThreadId: below.id,
+                nextThreadId: bottom?.id ?? null,
+              });
+            }),
+        },
+      });
+    }
+    const { style: dropStyle, ...dropHandlers } = destination(t.id, t);
     return (
       <div key={t.id}>
         <Context thread={t} inline={inline}>
           <div
+            {...dropHandlers}
             className="group flex min-w-0 items-center rounded-md py-0.5 hover:bg-muted"
             style={{
               paddingLeft: Math.min(depth, 6) * 10,
               backgroundColor: selected ? c + "22" : undefined,
               boxShadow: selected ? "inset 3px 0 " + c : undefined,
+              ...dropStyle,
             }}
           >
             {nest.length ? (
@@ -422,6 +585,16 @@ export function Sidebar({
                 {depth ? "↳" : t.isPinned ? "◆" : "•"}
               </span>
             )}
+            {ticket.href && (
+              <UrlLink
+                href={ticket.href}
+                title={"Открыть в Jira · " + ticket.href}
+                className="max-w-24 shrink-0 truncate rounded px-1 py-0.5 text-[10px] font-medium hover:underline"
+                style={{ backgroundColor: c + "22", marginRight: 4 }}
+              >
+                {ticket.key}
+              </UrlLink>
+            )}
             <a
               {...draggable("thread", t.id)}
               href={t.href}
@@ -442,7 +615,11 @@ export function Sidebar({
                   "truncate " + (t.isUnread || selected ? "font-semibold" : "")
                 }
               >
-                {t.displayTitle}
+                {ticket.href &&
+                t.displayTitle.toUpperCase().startsWith(ticket.key + " ")
+                  ? t.displayTitle.slice(ticket.key.length).trim() ||
+                    t.displayTitle
+                  : t.displayTitle}
               </div>
               {prefs.compact !== "1" && (
                 <div className="truncate text-[10px] text-muted-foreground">
@@ -451,6 +628,11 @@ export function Sidebar({
                 </div>
               )}
             </a>
+            {dropStyle && (
+              <span className="shrink-0 px-1 text-[10px] font-medium">
+                ↳ Сабтред
+              </span>
+            )}
             <Glyph indicator={t.indicator} size="compact" />
             <Menu
               thread={t}
@@ -462,17 +644,7 @@ export function Sidebar({
                   title="Действия треда"
                   aria-label={"Действия треда · " + t.displayTitle}
                 >
-                  <svg
-                    aria-hidden="true"
-                    width="16"
-                    height="16"
-                    viewBox="0 0 16 16"
-                    fill="currentColor"
-                  >
-                    <circle cx="3" cy="8" r="1.35" />
-                    <circle cx="8" cy="8" r="1.35" />
-                    <circle cx="13" cy="8" r="1.35" />
-                  </svg>
+                  <MoreDots />
                 </button>
               )}
             />
@@ -623,15 +795,17 @@ export function Sidebar({
         value={query}
         onChange={(e) => search(e.target.value)}
       />
-      {drag && (
+      {drag && view !== "recent" && (
         <div
           className="sticky top-0 z-10 my-1 rounded-md border border-dashed border-border bg-background p-2 text-center"
-          {...destination("")}
+          {...destination("", undefined, true)}
           data-drop-root=""
         >
           {drag.kind === "folder"
             ? "На верхний уровень"
-            : "Убрать дерево из папки"}
+            : byId.get(drag.id)?.parentThreadId
+              ? "Сделать самостоятельным"
+              : "Убрать дерево из папки"}
         </div>
       )}
       {status === "error"
@@ -654,8 +828,40 @@ export function Sidebar({
                       : activeProjectId ||
                         projects.find((p) => p.isPersonal)?.id ||
                         projects[0]?.id;
+                  const actionsOpen = folder && panel === "actions:" + g.id;
+                  function compose() {
+                    if (!projectId) return;
+                    show("");
+                    save(key, "");
+                    nav.toCompose({
+                      projectId,
+                      focusPrompt: true,
+                      ...(folder
+                        ? { placement: { sectionId: g.id, pinned: false } }
+                        : {}),
+                    });
+                    onNavigate();
+                  }
                   return (
                     <section
+                      onBlur={(e) => {
+                        if (
+                          actionsOpen &&
+                          !e.currentTarget.contains(e.relatedTarget)
+                        )
+                          show("");
+                      }}
+                      onKeyDown={(e) => {
+                        if (actionsOpen && e.key === "Escape") {
+                          e.stopPropagation();
+                          show("");
+                          e.currentTarget
+                            .querySelector<HTMLButtonElement>(
+                              'button[title="Действия папки"]',
+                            )
+                            ?.focus();
+                        }
+                      }}
                       key={g.id}
                       data-folder={folder ? g.id : undefined}
                       className="mt-2"
@@ -672,7 +878,10 @@ export function Sidebar({
                           {...(folder ? draggable("folder", g.id) : {})}
                           title={paths.get(g.id)?.path || g.name}
                           aria-expanded={!closed}
-                          onClick={() => save(key, closed ? "" : "1")}
+                          onClick={() => {
+                            if (actionsOpen) show("");
+                            save(key, closed ? "" : "1");
+                          }}
                         >
                           <Icon
                             name={closed ? "ChevronRight" : "ChevronDown"}
@@ -698,19 +907,58 @@ export function Sidebar({
                             </span>
                           )}
                         </button>
-                        {folder && (
+                        {folder ? (
                           <button
-                            className={small}
+                            className={small + " text-muted-foreground"}
+                            title="Действия папки"
+                            aria-label={"Действия папки · " + g.name}
+                            aria-expanded={actionsOpen}
+                            onClick={() => toggle("actions:" + g.id)}
+                          >
+                            <MoreDots />
+                          </button>
+                        ) : (
+                          projectId && (
+                            <button
+                              className={small}
+                              title={
+                                "Новый тред · " + projectNames.get(projectId)
+                              }
+                              onClick={compose}
+                            >
+                              <Icon name="Plus" className="size-4" />
+                            </button>
+                          )
+                        )}
+                      </div>
+                      {actionsOpen && (
+                        <div
+                          role="group"
+                          aria-label={"Действия · " + g.name}
+                          className="my-1 rounded-lg border border-border bg-background p-1 shadow-sm"
+                        >
+                          {projectId && (
+                            <button
+                              className={actionStyle}
+                              title={
+                                "Новый тред · " + projectNames.get(projectId)
+                              }
+                              onClick={compose}
+                            >
+                              <Icon name="Plus" className="size-3.5" />
+                              Новый тред
+                            </button>
+                          )}
+                          <button
+                            className={actionStyle}
                             title="Новая подпапка"
-                            aria-label={"Создать подпапку в " + g.name}
                             onClick={() => toggle("sub:" + g.id)}
                           >
                             <Icon name="FolderPlus" className="size-3.5" />
+                            Новая подпапка
                           </button>
-                        )}
-                        {folder && (
                           <button
-                            className={small}
+                            className={actionStyle}
                             title="Название и цвет папки"
                             onClick={() => {
                               toggle("edit:" + g.id);
@@ -718,35 +966,10 @@ export function Sidebar({
                             }}
                           >
                             <Icon name="Palette" className="size-3.5" />
+                            Название и цвет папки
                           </button>
-                        )}
-                        {projectId && (
-                          <button
-                            className={small}
-                            title={
-                              "Новый тред · " + projectNames.get(projectId)
-                            }
-                            onClick={() => {
-                              save(key, "");
-                              nav.toCompose({
-                                projectId,
-                                focusPrompt: true,
-                                ...(folder
-                                  ? {
-                                      placement: {
-                                        sectionId: g.id,
-                                        pinned: false,
-                                      },
-                                    }
-                                  : {}),
-                              });
-                              onNavigate();
-                            }}
-                          >
-                            <Icon name="Plus" className="size-4" />
-                          </button>
-                        )}
-                      </div>
+                        </div>
+                      )}
                       {folder && panel === "sub:" + g.id && (
                         <div className="rounded-lg border border-border p-2">
                           <div className="break-words">

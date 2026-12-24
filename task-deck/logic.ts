@@ -34,3 +34,33 @@ export function forward(link: string, comment: string, quote: string) {
     .filter(Boolean)
     .join("\n\n");
 }
+
+export function taskTarget(
+  label: string,
+  base: string,
+  ...sources: (string | null | undefined)[]
+) {
+  const raw = label.trim();
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const url = new URL(raw);
+      const match = url.pathname.match(/\/browse\/([a-z][a-z0-9_]*-\d+)\/?$/i);
+      if (
+        url.protocol === "https:" &&
+        !url.username &&
+        !url.password &&
+        match
+      ) {
+        url.search = "";
+        url.hash = "";
+        return { key: match[1].toUpperCase(), href: url.href };
+      }
+    } catch {}
+    return { key: "", href: "" };
+  }
+  const key = issue(raw, ...sources);
+  return {
+    key,
+    href: key && base ? base.replace(/\/+$/, "") + "/browse/" + key : "",
+  };
+}

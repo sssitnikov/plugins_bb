@@ -34,3 +34,13 @@ test('Удалённый родитель и повреждённые связи
  assert.deepEqual(new Set(tree.map(x=>x.id)),new Set(sections.map(x=>x.id)))
  assert.equal(tree.length,sections.length)
 })
+
+import {taskTarget} from './logic.ts'
+test('Переход в Jira по ключу, ветке и прямой ссылке',()=>{
+ const base='https://jira.example.org/'
+ assert.equal(taskTarget('qa-12',base,'QA-9').href,base+'browse/QA-12')
+ assert.equal(taskTarget('',base,'feature/dev-8').href,base+'browse/DEV-8')
+ assert.equal(taskTarget('https://test.example.org/jira/browse/ABC-4?x=y#comment',base).href,'https://test.example.org/jira/browse/ABC-4')
+ assert.equal(taskTarget('https://user:pass@example.org/browse/ABC-4',base).href,'')
+ assert.equal(taskTarget('QA-9','').href,'')
+})

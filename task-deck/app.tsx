@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import {
   definePluginApp,
+  UrlLink,
   experimental_useSidebarThreads as useList,
   experimental_copyToClipboard as copy,
   useBbNavigate,
@@ -8,7 +9,8 @@ import {
   type ExperimentalThreadHeaderRowProps as Props,
   type PluginSidebarThread as Thread,
 } from "@get-bb/plugin-sdk/app";
-import { issue, parseLink, reference, forward } from "./logic";
+import { trackerBase } from "./tracker";
+import { taskTarget, parseLink, reference, forward } from "./logic";
 import { Sidebar, useAccent } from "./sidebar";
 import { Log } from "./log";
 const transfer = new EventTarget();
@@ -54,27 +56,39 @@ function Bar({ threadId, projectId, environment }: Props) {
     [busy, setBusy] = useState(false),
     [err, setErr] = useState(""),
     [notice, setNotice] = useState("");
-  const [models, setModels] = useState<{ id: string; model: string; displayName: string }[]>([]);
+  const [models, setModels] = useState<
+    { id: string; model: string; displayName: string }[]
+  >([]);
   const picking = mode === "Тред" || mode === "Сабтред";
   const environmentId = environment?.id;
   useEffect(() => {
     if (!picking) return;
     const controller = new AbortController();
-    sdk.providers.models({
-      providerId: "acp-opencode",
-      ...(environmentId ? { environmentId } : { projectId }),
-      preferCached: true,
-      signal: controller.signal,
-    }).then(result => {
-      if (!controller.signal.aborted) setModels(result.models);
-    }).catch(() => {
-      if (!controller.signal.aborted) setModels([]);
-    });
+    sdk.providers
+      .models({
+        providerId: "acp-opencode",
+        ...(environmentId ? { environmentId } : { projectId }),
+        preferCached: true,
+        signal: controller.signal,
+      })
+      .then((result) => {
+        if (!controller.signal.aborted) setModels(result.models);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setModels([]);
+      });
     return () => controller.abort();
   }, [sdk, picking, environmentId, projectId]);
+  const targetTask = taskTarget(
+    label,
+    trackerBase,
+    here?.title,
+    branch,
+    here?.titleFallback,
+  );
   const task =
-    label ||
-    issue(here?.title, branch, here?.titleFallback) ||
+    (/^https?:\/\//i.test(label) && targetTask.key ? targetTask.key : label) ||
+    targetTask.key ||
     here?.displayTitle ||
     "Указать задачу";
   const revision = useRef(0);
@@ -166,8 +180,15 @@ function Bar({ threadId, projectId, environment }: Props) {
       prompt: prompt.trim(),
       sectionId: here?.sectionId ?? undefined,
       title: title.trim() || undefined,
-      ...(child ? { parentThreadId: threadId, pluginMetadata: { task } } : {}),
-      ...(model ? { providerId: "acp-opencode", model: model === "auto" ? undefined : model } : {}),
+      ...(child
+        ? { parentThreadId: threadId, pluginMetadata: { task: label || task } }
+        : {}),
+      ...(model
+        ? {
+            providerId: "acp-opencode",
+            model: model === "auto" ? undefined : model,
+          }
+        : {}),
     });
     setTitle("");
     setPrompt("");
@@ -223,15 +244,26 @@ function Bar({ threadId, projectId, environment }: Props) {
         )}
         <button
           title={task + " · Изменить задачу"}
-          className="min-w-16 max-w-64 truncate rounded-md px-2 py-1 font-medium"
+          className="shrink-0 max-w-64 truncate rounded-md px-2 py-1 font-medium"
+          aria-label="Изменить задачу"
           style={{
             backgroundColor: accent + "22",
             boxShadow: "inset 3px 0 " + accent,
           }}
           onClick={() => open(mode === "Задача" ? null : "Задача")}
         >
-          ◆ {task}
+          ◆ {targetTask.href && task === targetTask.key ? null : task}
         </button>
+        {targetTask.href && (
+          <UrlLink
+            href={targetTask.href}
+            title={"Открыть в Jira · " + targetTask.href}
+            className="shrink-0 rounded-md px-1.5 py-1 font-medium hover:underline"
+            style={{ backgroundColor: accent + "22" }}
+          >
+            {targetTask.key} ↗
+          </UrlLink>
+        )}
         <span
           className="mr-auto truncate text-muted-foreground"
           title={branch || ""}
@@ -278,13 +310,28 @@ function Bar({ threadId, projectId, environment }: Props) {
               onSubmit={(e) => {
                 e.preventDefault();
                 run(async () => {
-                  const task = edit.trim();
+                  const raw = edit.trim();
+                  const task = /^https?:\/\//i.test(raw)
+                    ? taskTarget(raw, trackerBase).href || raw
+                    : raw;
+                  if (
+                    /^https?:\/\//i.test(task) &&
+                    !taskTarget(task, trackerBase).href
+                  )
+                    throw Error(
+                      "Нужна ссылка HTTPS вида https://jira.example.org/browse/QA-321",
+                    );
                   revision.current++;
                   await sdk.threads.updatePluginMetadata({
                     threadId,
                     set: { task },
                   });
                   setLabel(task);
+                  globalThis.dispatchEvent?.(
+                    new CustomEvent("task-deck:task", {
+                      detail: { threadId, task },
+                    }),
+                  );
                   open(null);
                 });
               }}
@@ -292,8 +339,9 @@ function Bar({ threadId, projectId, environment }: Props) {
               <input
                 className={input}
                 autoFocus
-                maxLength={140}
-                placeholder="Ключ или название · пусто для автоопределения"
+                maxLength={1024}
+                aria-label="Задача"
+                placeholder="QA-321, ссылка Jira или подпись · пусто для автоопределения"
                 value={edit}
                 onChange={(e) => setEdit(e.target.value)}
               />
