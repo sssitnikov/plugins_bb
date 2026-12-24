@@ -437,7 +437,7 @@ function Bar({ threadId, projectId, environment }: Props) {
           </div>
           {mode === "Лог" && <Log threadId={threadId} />}
           {mode === "Папки" && (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-3">
               <div className="text-muted-foreground">
                 Основная папка ·{" "}
                 {environment
@@ -448,7 +448,7 @@ function Bar({ threadId, projectId, environment }: Props) {
                 dirs.map((d) => (
                   <div
                     key={d.id}
-                    className="flex min-w-0 items-center gap-2"
+                    className="flex min-w-0 items-center gap-2 py-1"
                   >
                     <span
                       className="min-w-0 flex-1 truncate"
@@ -484,7 +484,7 @@ function Bar({ threadId, projectId, environment }: Props) {
                   {pool.map((p) => (
                     <button
                       key={p.id}
-                      className={btn + " justify-start text-left"}
+                      className={btn + " justify-start py-1.5 text-left"}
                       title={p.path || p.id}
                       disabled={busy}
                       onClick={() => attachDir(p.id)}
