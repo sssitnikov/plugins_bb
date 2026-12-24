@@ -957,13 +957,13 @@ export function Sidebar({
                       style={{ marginLeft: Math.min(6, g.depth) * 10 }}
                     >
                       <div
-                        className="flex items-center gap-1 rounded-md"
+                        className="flex items-center gap-1 rounded-md hover:bg-muted"
                         {...(folder || drag?.kind === "thread"
                           ? destination(g.id)
                           : {})}
                       >
                         <button
-                          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-0.5 font-medium hover:bg-muted"
+                          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-0.5 font-medium"
                           {...(folder ? draggable("folder", g.id) : {})}
                           title={paths.get(g.id)?.path || g.name}
                           aria-expanded={!closed}
