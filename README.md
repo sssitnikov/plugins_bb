@@ -189,6 +189,12 @@ bb settings ui set sidebar.threadListProvider thread-list/thread-list
 
 `bb-msg` работает в Bash с установленным BB CLI. Для команд `parent`, `subs` и `tree` нужен `jq`. Запускайте из корня репозитория через `./bb-msg`. Если ID треда опущен, используется `BB_THREAD_ID`.
 
+Чтобы вызывать `bb-msg` из любой папки, добавьте его в PATH:
+
+```bash
+mkdir -p ~/bin && chmod +x bb-msg && ln -sf "$(pwd)/bb-msg" ~/bin/bb-msg
+```
+
 ```bash
 ./bb-msg read --last 20
 ./bb-msg read thr_xxx --json --after-seq 100
