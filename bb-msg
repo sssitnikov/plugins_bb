@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'HELP'
+bb-msg — сообщения и родство тредов BB
+
+  bb-msg read [threadId] [--last N | --all] [--json | --verbose]
+                         [--after-seq N]
+  bb-msg send [threadId] [--mode auto|steer|queue] [текст | - | --file путь]
+  bb-msg out [threadId]             Финальный вывод
+  bb-msg queue [threadId]           Отложенные сообщения треда
+  bb-msg unsend [threadId] <msgId>  Удалить отложенное сообщение
+  bb-msg parent [threadId]          ID родителя или «—»
+  bb-msg subs [threadId]            Прямые сабтреды
+  bb-msg tree [threadId]            Дерево сабтредов
+
+Без threadId используется BB_THREAD_ID. Send с «-» или без текста читает stdin.
+Перед текстом, начинающимся с дефиса или thr_, поставьте --.
+HELP
+}
+
+die() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+
+cmd="${1:-help}"
+case "$cmd" in
+  -h|--help|help) usage; exit 0 ;;
+  read|send|out|queue|unsend|parent|subs|tree) shift ;;
+  *) die "Неизвестная команда: $cmd" ;;
+esac
+
+thread="${BB_THREAD_ID:-}"
+if [[ ${1:-} == thr_* ]]; then
+  thread="$1"
+  shift
+fi
+[[ "$thread" == thr_* ]] || die "Укажите threadId или задайте BB_THREAD_ID."
+command -v bb >/dev/null || die "Команда bb недоступна."
+
+case "$cmd" in
+  read)
+    limit=""
+    format=minimal
+    all=0
+    after=""
+    while (( $# )); do
+      case "$1" in
+        --last) [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || die "Укажите положительное число после --last."; limit="$2"; shift 2 ;;
+        --after-seq) [[ ${2:-} =~ ^[0-9]+$ ]] || die "Укажите номер события после --after-seq."; after="$2"; shift 2 ;;
+        --all) all=1; shift ;;
+        --json) format=json; shift ;;
+        --verbose) format=verbose; shift ;;
+        *) die "Неизвестный параметр: $1" ;;
+      esac
+    done
+    [[ -z "$after" || "$format" == json ]] || die "--after-seq требует --json."
+    args=(--format "$format")
+    if (( all )); then
+      [[ -z "$limit" ]] || die "Выберите --all или --last."
+      args+=(--all)
+    else
+      args+=(--limit "${limit:-10}")
+    fi
+    if [[ -n "$after" ]]; then args+=(--after-seq "$after"); fi
+    exec bb thread log "$thread" "${args[@]}"
+    ;;
+  send)
+    mode=auto
+    file=""
+    while (( $# )); do
+      case "$1" in
+        --mode) mode="${2:-}"; shift; if (( $# )); then shift; fi ;;
+        --file) [[ -n ${2:-} ]] || die "Укажите путь после --file."; file="$2"; shift 2 ;;
+        --) shift; break ;;
+        -|[^-]*) break ;;
+        *) die "Неизвестный параметр: $1" ;;
+      esac
+    done
+    case "$mode" in auto|steer|queue) ;; *) die "Режим должен быть auto, steer или queue." ;; esac
+    if [[ -n "$file" ]]; then
+      (( $# == 0 )) || die "Выберите текст или --file."
+      exec bb thread tell "$thread" --mode "$mode" --message-file "$file"
+    fi
+    (( $# <= 1 )) || die "Передайте текст сообщения одним аргументом в кавычках."
+    if [[ ${1:--} == - ]]; then
+      exec bb thread tell "$thread" --mode "$mode" --message-file -
+    fi
+    printf '%s' "$1" | bb thread tell "$thread" --mode "$mode" --message-file -
+    ;;
+  unsend)
+    (( $# == 1 )) || die "Использование: bb-msg unsend [threadId] <msgId>"
+    exec bb thread queue delete "$thread" "$1"
+    ;;
+  *)
+    (( $# == 0 )) || die "Лишний аргумент: $1"
+    case "$cmd" in
+      out) exec bb thread output "$thread" ;;
+      queue) exec bb thread queue list "$thread" ;;
+    esac
+    command -v jq >/dev/null || die "Для этой команды нужен jq."
+    children() {
+      local offset=0 page count
+      while :; do
+        page=$(bb thread list --parent-thread "$1" --limit 200 --offset "$offset" --json) || return
+        count=$(jq -e 'length' <<< "$page") || return
+        jq -c '.[]' <<< "$page" || return
+        (( count == 200 )) || break
+        offset=$((offset + count))
+      done
+    }
+    case "$cmd" in
+      parent) bb thread show "$thread" --json | jq -r '.thread.parentThreadId // "—"' ;;
+      subs) children "$thread" | jq -s -r 'sort_by(.createdAt)[] | [.id, .status, (.title // .titleFallback // "(без названия)")] | @tsv' ;;
+      tree)
+        subtree() {
+          local item="$1" indent="$2" kids child id
+          id=$(jq -er '.id' <<< "$item") || return
+          printf '%s' "$indent"
+          jq -r '"\(.id)  [\(.status)]  \(.title // .titleFallback // "(без названия)")"' <<< "$item"
+          kids=$(children "$id" | jq -s -c 'sort_by(.createdAt)[]') || return
+          [[ -n "$kids" ]] || return 0
+          while IFS= read -r child; do
+            subtree "$child" "$indent  " || return
+          done <<< "$kids"
+        }
+        item=$(bb thread show "$thread" --json | jq -ec '.thread')
+        subtree "$item" ""
+        ;;
+    esac
+    ;;
+esac
