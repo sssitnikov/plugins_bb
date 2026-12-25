@@ -431,7 +431,6 @@ await nest("c", "a");
 assert.equal(threads[2].parentThreadId, "a");
 await nest("c", "b");
 assert.equal(threads[2].parentThreadId, "b");
-const zone = { children: "" };
 {
   const data = new Map();
   const event = {
@@ -443,11 +442,13 @@ const zone = { children: "" };
   };
   await act(async () => thread("c").props.onDragStart(event));
   const drop = root.root.findByProps({ "data-drop-root": "" });
-  zone.children = drop.props.children;
+  assert.equal(drop.props["aria-label"], "Сделать самостоятельным");
+  assert.equal(drop.props.children, undefined);
+  assert.match(drop.props.className, /\babsolute\b/);
+  assert.match(drop.parent.props.className, /\bh-0\b/);
   await act(async () => drop.props.onDragOver(event));
   await act(async () => drop.props.onDrop(event));
 }
-assert.equal(zone.children, "Сделать самостоятельным");
 assert.deepEqual(
   threads.map((t) => t.parentThreadId),
   [null, "a", null, null],
@@ -476,8 +477,19 @@ assert.equal(JSON.parse(stored)["order:recent:c"], "10");
 await click("Organize ⌄");
 await click("Папки");
 const edge = (id, group, end) =>
-  drag(thread(id), () =>
-    root.root.findByProps({ "data-edge-zone": "edge:" + group + ":" + end }),
+  drag(
+    thread(id),
+    () => {
+      const zone = root.root.findByProps({
+        "data-edge-zone": "edge:" + group + ":" + end,
+      });
+      assert.equal(zone.props.children, undefined);
+      assert.match(zone.props.className, /\babsolute\b/);
+      assert.match(zone.parent.props.className, /\bh-0\b/);
+      return zone;
+    },
+    true,
+    { checkLine: true },
   );
 const rendered = () =>
   root.root.findAllByType("a").map((a) => a.props["data-sidebar-thread-id"]);

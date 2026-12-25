@@ -322,6 +322,7 @@ export function Sidebar({
     moveTo: string | null,
     atStart: boolean,
     parent?: Thread,
+    depth = 0,
   ) {
     if (drag?.kind !== "thread" || busy) return null;
     const item = byId.get(drag.id);
@@ -335,68 +336,77 @@ export function Sidebar({
       : (moveTo ?? (view === "projects" ? rows[0]?.projectId : "list"));
     const zone = "edge:" + name + ":" + (atStart ? "start" : "end");
     return (
-      <div
-        key={zone}
-        data-edge-zone={zone}
-        className="rounded py-1 text-center text-[10px] text-muted-foreground hover:bg-muted"
-        title={atStart ? "В начало списка" : "В конец списка"}
-        style={
-          pos === zone ? { boxShadow: "inset 0 2px 0 " + accent } : undefined
-        }
-        onDragOver={(e: DragEvent) => {
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "move";
-          setPos(zone);
-          highlight(null);
-        }}
-        onDragLeave={(e: DragEvent) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null))
-            setPos((prev) => (prev === zone ? null : prev));
-        }}
-        onDrop={(e: DragEvent) => {
-          e.preventDefault();
-          const sourceId = drag.id;
-          clearDrag();
-          if (
-            e.dataTransfer.getData("application/x-bb-task-deck") !==
-            "thread:" + sourceId
-          )
-            return;
-          run(async () => {
-            const peers = parent
-              ? (children.get(parent.id) ?? [])
-              : view === "recent"
-                ? all
-                : view === "projects"
-                  ? all.filter(
-                      (t) =>
-                        !byId.has(t.parentThreadId || "") &&
-                        t.projectId === item.projectId,
-                    )
-                  : all.filter(
-                      (t) =>
-                        !byId.has(t.parentThreadId || "") &&
-                        (paths.get(t.sectionId || "")?.id || "") ===
-                          (moveTo || ""),
-                    );
-            const sorted = [...peers].sort(item.isPinned ? pinLess : byManual);
-            await placeInList(
-              item,
-              sorted,
-              atStart,
-              undefined,
-              parent
-                ? changingParent
-                  ? () => reparent(item, parent)
-                  : undefined
-                : () => moveToRoot(item, moveTo || null),
-            );
-            search("");
-          });
-        }}
-      >
-        {atStart ? "↑ В начало" : "↓ В конец"}
-        {parent ? " сабтредов" : ""}
+      <div key={zone} className="relative h-0">
+        <div
+          data-edge-zone={zone}
+          className="absolute right-0 h-1.5"
+          aria-label={
+            (atStart ? "В начало" : "В конец") +
+            (parent ? " сабтредов" : " списка")
+          }
+          style={{
+            left: Math.min(depth, 6) * 10,
+            zIndex: depth + 1,
+            ...(atStart ? { top: 0 } : { bottom: 0 }),
+            boxShadow:
+              pos === zone
+                ? "inset 0 " + (atStart ? "2px" : "-2px") + " 0 " + accent
+                : undefined,
+          }}
+          onDragOver={(e: DragEvent) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            setPos(zone);
+            highlight(null);
+          }}
+          onDragLeave={(e: DragEvent) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+              setPos((prev) => (prev === zone ? null : prev));
+          }}
+          onDrop={(e: DragEvent) => {
+            e.preventDefault();
+            const sourceId = drag.id;
+            clearDrag();
+            if (
+              e.dataTransfer.getData("application/x-bb-task-deck") !==
+              "thread:" + sourceId
+            )
+              return;
+            run(async () => {
+              const peers = parent
+                ? (children.get(parent.id) ?? [])
+                : view === "recent"
+                  ? all
+                  : view === "projects"
+                    ? all.filter(
+                        (t) =>
+                          !byId.has(t.parentThreadId || "") &&
+                          t.projectId === item.projectId,
+                      )
+                    : all.filter(
+                        (t) =>
+                          !byId.has(t.parentThreadId || "") &&
+                          (paths.get(t.sectionId || "")?.id || "") ===
+                            (moveTo || ""),
+                      );
+              const sorted = [...peers].sort(
+                item.isPinned ? pinLess : byManual,
+              );
+              await placeInList(
+                item,
+                sorted,
+                atStart,
+                undefined,
+                parent
+                  ? changingParent
+                    ? () => reparent(item, parent)
+                    : undefined
+                  : () => moveToRoot(item, moveTo || null),
+              );
+              search("");
+            });
+          }}
+        />
       </div>
     );
   }
@@ -913,8 +923,11 @@ export function Sidebar({
             style={{
               paddingLeft: Math.min(depth, 6) * 10,
               backgroundColor: selected ? c + "22" : undefined,
-              boxShadow: selected ? "inset 3px 0 " + c : undefined,
               ...dropStyle,
+              boxShadow:
+                [selected ? "inset 3px 0 " + c : "", dropStyle?.boxShadow]
+                  .filter(Boolean)
+                  .join(", ") || undefined,
             }}
           >
             {nest.length ? (
@@ -1080,9 +1093,11 @@ export function Sidebar({
             </button>
           </form>
         )}
-        {!closed && nest.length > 0 && edgeZone(nest, null, true, t)}
+        {!closed && nest.length > 0 && edgeZone(nest, null, true, t, depth + 1)}
         {!closed && nest.map((x) => row(x, depth + 1, c))}
-        {!closed && nest.length > 0 && edgeZone(nest, null, false, t)}
+        {!closed &&
+          nest.length > 0 &&
+          edgeZone(nest, null, false, t, depth + 1)}
       </div>
     );
   }
@@ -1186,16 +1201,19 @@ export function Sidebar({
       {drag &&
         (view === "folders" ||
           (drag.kind === "thread" && byId.get(drag.id)?.parentThreadId)) && (
-          <div
-            className="sticky top-0 z-10 my-1 rounded-md border border-dashed border-border bg-background p-2 text-center"
-            {...destination("", undefined, true)}
-            data-drop-root=""
-          >
-            {drag.kind === "folder"
-              ? "На верхний уровень"
-              : byId.get(drag.id)?.parentThreadId
-                ? "Сделать самостоятельным"
-                : "Убрать дерево из папки"}
+          <div className="relative h-0">
+            <div
+              {...destination("", undefined, true)}
+              className="absolute inset-x-0 bottom-0 z-10 h-2 rounded-sm"
+              data-drop-root=""
+              aria-label={
+                drag.kind === "folder"
+                  ? "На верхний уровень"
+                  : byId.get(drag.id)?.parentThreadId
+                    ? "Сделать самостоятельным"
+                    : "Убрать дерево из папки"
+              }
+            />
           </div>
         )}
       {status === "error"
