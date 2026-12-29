@@ -1,0 +1,33 @@
+{
+  "name": "bb-plugin-auto-translate",
+  "version": "0.1.0",
+  "type": "module",
+  "keywords": [
+    "bb-plugin"
+  ],
+  "engines": {
+    "bb": ">=0.52",
+    "bbPluginSdk": ">=0.6.255"
+  },
+  "bb": {
+    "name": "Автоперевод",
+    "description": "Автоматический перевод английских ответов агента на русский",
+    "branding": {
+      "icon": "Languages"
+    },
+    "app": "./app.tsx",
+    "server": "./server.ts"
+  },
+  "bbMarketplace": {},
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "0.6.255",
+    "@types/react": "^19",
+    "react": "^19.2.3",
+    "typescript": "^5.7"
+  },
+  "scripts": {
+    "check": "tsc --skipLibCheck",
+    "build": "bb plugin build",
+    "smoke": "node smoke/check.mjs"
+  }
+}

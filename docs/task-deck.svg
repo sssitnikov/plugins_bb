@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="332" viewBox="0 0 1120 332" role="img" aria-labelledby="title desc">
+  <title id="title">Task Deck для BB</title>
+  <desc id="desc">Пример организации работы. В папке «Релиз» есть задача QA-321 с двумя сабтредами для iOS и Android.</desc>
+  <defs>
+    <linearGradient id="base" x2="1" y2="1"><stop stop-color="#101827"/><stop offset="1" stop-color="#172c39"/></linearGradient>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#b0ccff" opacity=".14"/></pattern>
+  </defs>
+  <rect width="1120" height="332" rx="24" fill="url(#base)"/>
+  <rect width="1120" height="332" rx="24" fill="url(#dots)"/>
+  <g font-family="Inter,Arial,sans-serif" fill="#f5f9ff">
+    <path d="M55 85l23-12 23 12-23 12zM55 96l23 12 23-12M55 107l23 12 23-12" fill="none" stroke="#5eead4" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="122" y="103" fill="#8cebdc" font-weight="bold" font-size="18" letter-spacing="4">BB PLUGINS</text>
+    <text x="51" y="197" font-size="80" font-weight="bold" letter-spacing="-4">Task Deck</text>
+    <text x="56" y="250" font-size="24" fill="#c6d8e7">Задачи, треды и логи в BB</text>
+    <g transform="translate(536 32)">
+      <rect width="544" height="268" rx="18" fill="#101b2c" stroke="#395061"/>
+      <path d="M28 32h18l6 6h17v22H28z" fill="#5eead4"/>
+      <text x="84" y="55" font-size="24" font-weight="bold">Релиз</text>
+      <text x="512" y="54" font-size="20" fill="#9eb4c9" text-anchor="end">Organize ⌄</text>
+      <rect x="22" y="82" width="500" height="53" rx="9" fill="#16373f"/>
+      <rect x="22" y="86" width="4" height="45" rx="2" fill="#5eead4"/>
+      <text x="42" y="116" font-size="21" font-weight="bold" fill="#5eead4">QA-321</text>
+      <text x="138" y="116" font-size="21">Проверка таймера</text>
+      <path d="M58 144v74h27M58 168h27" stroke="#577089" stroke-width="2" fill="none"/>
+      <g font-size="20"><text x="102" y="175">iOS · Граничные случаи</text><text x="102" y="225">Android · Регрессия</text></g>
+      <circle cx="490" cy="168" r="6" fill="#a78bfa"/><circle cx="490" cy="218" r="6" fill="#5eead4"/>
+    </g>
+  </g>
+</svg>
