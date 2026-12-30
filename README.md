@@ -54,6 +54,15 @@ bb plugin install .
 bb settings ui set sidebar.threadListProvider task-deck/folders
 ```
 
+Если `bb status` показывает `ECONNREFUSED 127.0.0.1:38886`, откройте BB из папки «Программы» и дождитесь загрузки окна. Если ошибка повторяется во внешнем Terminal, попробуйте CLI из приложения. Для BB в `/Applications` после перехода в папку `task-deck` выполните:
+
+```zsh
+BB_APP_CLI="/Applications/bb.app/Contents/Resources/app.asar.unpacked/node_modules/bb-app/host-daemon/dist/bb"
+"$BB_APP_CLI" status && "$BB_APP_CLI" plugin install .
+```
+
+`Project: (not set)` и `Thread: (not set)` в выводе `status` допустимы для внешнего Terminal. После установки проверьте статус через `"$BB_APP_CLI" plugin list`. Чтобы включить боковую панель, выполните `"$BB_APP_CLI" settings ui set sidebar.threadListProvider task-deck/folders`.
+
 ### Windows
 
 Запустите установщик BB для Windows и откройте PowerShell. Используйте `npm.cmd`, чтобы запуск npm не зависел от политики выполнения скриптов PowerShell. Если PowerShell блокирует `bb.ps1`, вызывайте `bb.cmd` вместо `bb`.
